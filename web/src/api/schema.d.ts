@@ -264,6 +264,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/beans/from-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill a bean's fields from pasted text
+         * @description The fields the model found in the text, for the form to show. Nothing is saved.
+         */
+        post: operations["bean_from_pasted_text_api_beans_from_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/beans/import": {
         parameters: {
             query?: never;
@@ -3442,6 +3462,14 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
+        /** ApiResponse[BeanFromText] */
+        ApiResponse_BeanFromText_: {
+            data?: components["schemas"]["BeanFromText"] | null;
+            error?: components["schemas"]["ApiError"] | null;
+            meta: components["schemas"]["ApiMeta"];
+            /** Ok */
+            ok: boolean;
+        };
         /** ApiResponse[BeanImportData] */
         ApiResponse_BeanImportData_: {
             data?: components["schemas"]["BeanImportData"] | null;
@@ -4383,6 +4411,33 @@ export interface components {
         /** @enum {string} */
         Balance: "sour" | "balanced" | "bitter";
         /**
+         * BeanFromText
+         * @description The fields of a bean the model found grounds for in the pasted text.
+         */
+        BeanFromText: {
+            acidity?: components["schemas"]["BeanScale"] | null;
+            /**
+             * Decaf
+             * @default false
+             */
+            decaf: boolean;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            intensity?: components["schemas"]["BeanScale"] | null;
+            /** Name */
+            name?: string | null;
+            /** Origin */
+            origin?: string | null;
+            process?: components["schemas"]["Process"] | null;
+            roast_level?: components["schemas"]["RoastLevel"] | null;
+            /** Roaster */
+            roaster?: string | null;
+            sweetness?: components["schemas"]["BeanScale"] | null;
+        };
+        /**
          * BeanImportData
          * @description The bean an import saved, and whether it is a new one.
          */
@@ -4443,6 +4498,11 @@ export interface components {
             sweetness?: components["schemas"]["BeanScale"] | null;
         };
         BeanScale: number;
+        /** BeanTextBody */
+        BeanTextBody: {
+            /** Text */
+            text: string;
+        };
         /**
          * BeanWrite
          * @description A bean as the API accepts it. The only way a row reaches `beans`.
@@ -11170,6 +11230,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_BeanRow_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bean_from_pasted_text_api_beans_from_text_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BeanTextBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BeanFromText_"];
                 };
             };
             /** @description Validation Error */

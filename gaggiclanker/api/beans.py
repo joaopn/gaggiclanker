@@ -12,6 +12,10 @@ Beans page exports: the bean with the file's `id` is updated with the fields
 the file carries, and a file with no id, or an id this archive does not hold,
 creates a new bean.
 
+`POST /api/beans/from-text` reads the fields of a coffee out of text pasted from a
+roaster's page with one model call and stores nothing: the form shows them and
+Save is the person's.
+
 `GET /api/beans/{id}/similar-recipes` is the wizard's evidence query on its own. It
 lives here rather than under `/api/starting-points` because it is a fact about a
 bean and it costs nothing — the wizard shows those cards before anybody presses
@@ -25,10 +29,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from gaggiclanker.api.deps import BeansRepoDep, DatabaseDep
+from gaggiclanker.api.deps import BeansRepoDep, DatabaseDep, LlmServiceDep, PromptServiceDep
 from gaggiclanker.db.repos.beans import BeanRow, BeanWrite
+from gaggiclanker.imports.bean_text import BeanFromText, bean_from_text
 from gaggiclanker.infra.envelope import ApiResponse, envelope_response
 from gaggiclanker.infra.errors import BadRequest, Conflict, NotFound
 from gaggiclanker.starting.similar import DEFAULT_LIMIT, SimilarRecipe, similar_recipes
@@ -42,6 +47,12 @@ class BeanListData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[BeanRow]
+
+
+class BeanTextBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=20000)
 
 
 class SimilarRecipesData(BaseModel):
@@ -69,6 +80,19 @@ async def list_beans(
 async def create_bean(body: BeanWrite, beans: BeansRepoDep) -> JSONResponse:
     row = await beans.create(body)
     return envelope_response(row.model_dump(mode="json"), status_code=201)
+
+
+@router.post(
+    "/from-text",
+    response_model=ApiResponse[BeanFromText],
+    summary="Fill a bean's fields from pasted text",
+)
+async def bean_from_pasted_text(
+    body: BeanTextBody, llm: LlmServiceDep, prompts: PromptServiceDep
+) -> JSONResponse:
+    """The fields the model found in the text, for the form to show. Nothing is saved."""
+    result = await bean_from_text(llm, prompts, body.text)
+    return envelope_response(result.model_dump(mode="json"))
 
 
 @router.get("/{bean_id}", response_model=ApiResponse[BeanRow], summary="One bean")

@@ -13,6 +13,12 @@ database.
 
 ## [Unreleased]
 
+### The new-coffee form can be filled from text pasted from a roaster's page
+
+- On the Beans page, "Add a coffee" can read text you copied from a roaster's product page and fill in the form: the name, roaster, origin, process, roast level, decaf, acidity, intensity and sweetness, and the roaster's description. It uses the configured model and is best-effort: a field the text does not settle is left empty, and a scale printed on another range is converted to 1 to 5. Nothing is saved until you check the form and press Save.
+- `POST /api/beans/from-text` carries it and stores nothing.
+- No database change.
+
 ### A short README, the guide under `docs/`, and a licence
 
 - The README now fits on a page or two: what the app does, how to install it, and five screenshots of using it. The guide it used to hold is unchanged, in pages under `docs/`: getting started, configuration, shots and Recipes, profiles and the machine, review and chat, troubleshooting and development. The sign-in page's lost-password hint now points at the troubleshooting page.
