@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner";
 import {
   ApiClientError,
+  beanFromText,
   createBean,
   createGrinder,
   deleteBean,
@@ -22,6 +23,7 @@ import {
   updateGrinder,
 } from "@/api/client";
 import type {
+  BeanFromText,
   BeanImportData,
   BeanRow,
   BeanWrite,
@@ -82,6 +84,17 @@ export function useSaveBean(): UseMutationResult<BeanRow, Error, { id?: number; 
       // stale Recipe card until this runs.
       void queryClient.invalidateQueries({ queryKey: queryKeys.recipes.all });
     },
+  });
+}
+
+/**
+ * Read a bean's fields from pasted text. It writes nothing, so nothing is
+ * invalidated and there is no success toast: the filled fields are the feedback.
+ */
+export function useBeanFromText(): UseMutationResult<BeanFromText, Error, string> {
+  return useMutation({
+    mutationFn: (text: string) => beanFromText(text),
+    onError: (error) => toast.error(`Could not fill the form: ${error.message}`),
   });
 }
 

@@ -13,6 +13,7 @@
 
 import type {
   AuthStatusData,
+  BeanFromText,
   BeanImportData,
   BeanRow,
   BeanWrite,
@@ -1021,6 +1022,17 @@ export async function getBeans(includeArchived = false): Promise<{ items: BeanRo
 
 export async function createBean(body: BeanWrite): Promise<BeanRow> {
   return fetchApi<BeanRow>("/beans", { method: "POST", body: JSON.stringify(body) });
+}
+
+/**
+ * Read a bean's fields out of text pasted from a roaster's page. Nothing is stored: the
+ * answer fills the form, and the person saves it. A real call takes 10-30 seconds.
+ */
+export async function beanFromText(text: string): Promise<BeanFromText> {
+  return fetchApi<BeanFromText>("/beans/from-text", {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
 }
 
 export async function updateBean(id: number, body: BeanWrite): Promise<BeanRow> {

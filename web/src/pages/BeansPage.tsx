@@ -12,7 +12,7 @@ import {
 import { useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import type { BeanRow, BeanWrite } from "@/api/types";
+import type { BeanFromText, BeanRow, BeanWrite } from "@/api/types";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionCard } from "@/components/layout/SectionCard";
@@ -24,6 +24,7 @@ import { ScalePicker } from "@/components/ui/scale-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useArchiveBean,
+  useBeanFromText,
   useBeans,
   useDeleteBean,
   useImportBean,
@@ -442,9 +443,34 @@ function DeleteConfirm({
   );
 }
 
+/**
+ * Lay what the model read over the draft. A null (or an empty string) means the text did not
+ * settle that field, so the draft keeps what the person already has; a false decaf is the same
+ * silence. `notes` is the person's own and is never touched.
+ */
+function mergeFromText(draft: BeanWrite, read: BeanFromText): BeanWrite {
+  const text = (value: string | null | undefined) => (value?.trim() ? value.trim() : undefined);
+  return {
+    ...draft,
+    name: text(read.name) ?? draft.name,
+    roaster: text(read.roaster) ?? draft.roaster,
+    origin: text(read.origin) ?? draft.origin,
+    process: read.process ?? draft.process,
+    roast_level: read.roast_level ?? draft.roast_level,
+    decaf: read.decaf ? true : draft.decaf,
+    acidity: read.acidity ?? draft.acidity,
+    intensity: read.intensity ?? draft.intensity,
+    sweetness: read.sweetness ?? draft.sweetness,
+    description: text(read.description) ?? draft.description,
+  };
+}
+
 function BeanForm({ bean, onDone }: { bean: BeanRow | null; onDone: () => void }) {
   const vocab = useVocabulary();
   const save = useSaveBean();
+  const fromText = useBeanFromText();
+  // Kept after a fill, so the person can read what the fields came from.
+  const [pasted, setPasted] = useState("");
   // Every bean, archived ones included: a roaster you stopped buying from is
   // still a spelling worth offering.
   const allBeans = useBeans(true);
@@ -482,6 +508,7 @@ function BeanForm({ bean, onDone }: { bean: BeanRow | null; onDone: () => void }
     decaf: useId(),
     description: useId(),
     notes: useId(),
+    pasted: useId(),
   };
 
   function set<K extends keyof BeanWrite>(key: K, value: BeanWrite[K]) {
@@ -500,6 +527,37 @@ function BeanForm({ bean, onDone }: { bean: BeanRow | null; onDone: () => void }
           if (await attempt(() => save.mutateAsync({ id: bean?.id, body: draft }))) onDone();
         }}
       >
+        {bean === null ? (
+          <details className="rounded-md border border-input px-3 py-2">
+            <summary className="cursor-pointer text-muted-foreground text-sm">
+              Fill from text
+            </summary>
+            <div className="mt-2 space-y-2">
+              <Labelled id={ids.pasted} label="Text from the roaster's page">
+                <textarea
+                  id={ids.pasted}
+                  rows={5}
+                  placeholder="Paste the roaster's page here: the name, origin, process, roast and tasting notes are read from it"
+                  className={cn(FIELD, "h-auto py-1.5")}
+                  value={pasted}
+                  onChange={(event) => setPasted(event.target.value)}
+                />
+              </Labelled>
+              {/* type="button" so it never submits the form: filling is not saving. */}
+              <Button
+                type="button"
+                size="sm"
+                disabled={!pasted.trim() || fromText.isPending}
+                onClick={async () => {
+                  const read = await attempt(() => fromText.mutateAsync(pasted));
+                  if (read) setDraft((current) => mergeFromText(current, read));
+                }}
+              >
+                {fromText.isPending ? "Filling…" : "Fill the form"}
+              </Button>
+            </div>
+          </details>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-3">
           <Labelled id={ids.name} label="Name">
             <input
