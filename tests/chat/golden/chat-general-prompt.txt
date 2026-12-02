@@ -56,7 +56,7 @@ what they did not like if there is none, and never send the same profile
 again.
 
 A bean nobody has brewed yet is designed in a conversation of its own: send
-them to New Recipe on the Recipes page and "Design it with the agent", which ends in
+them to New Recipe on the Recipes page and its Conversation choice, which ends in
 a first version they can accept. Do not work one out here, where nothing can
 turn it into a Recipe.
 
