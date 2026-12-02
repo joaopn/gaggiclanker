@@ -66,17 +66,17 @@ The chat is told every claim you did not reject, never the review's summary. A r
 
 ![A Recipe conversation with a proposed change waiting to be accepted](assets/chat.png)
 
-The **Chat** page (`g c`) is a conversation with an agent that asks the archive its own questions. Above the conversation is a row of badges: **General**, then each Recipe you have not archived. Click a badge to list its conversations. **Show archived Recipes** adds the archived ones.
+The **Chat** page (`g c`) is a conversation with an agent that asks the archive its own questions. On a wide window the page is two panes: the list of conversations on the left, the open conversation on the right. On a phone it shows one at a time, and the **‹** button in the conversation's header goes back to the list. The list has one group for **General** and one for each Recipe you have not archived, with the Recipe's drink as a coloured dot and its current version beside its name. Click a group's name to fold or unfold it; the page remembers what you chose in this browser. A group you never touched is open when it is General or holds the open conversation, and, with none open, for the Recipe the page is on. Under an open group each conversation is one line: its version, its title, and *dead end* for a version the Recipe went back past. **Archived Recipes** at the foot of the list adds the archived ones. **+ New conversation** at the top starts one in the open group.
 
 | Kind | How to open it | What it can read |
 | --- | --- | --- |
-| **Recipe** | **New conversation** under a Recipe's badge, **Discuss in chat** on the Recipe, the **Chat** link in its experiment log, or the Recipe's button in the **Chat about** bar above the shots table. The last three open it with a question already typed. | That Recipe only, at one version: its versions, predictions, outcomes, shots, spread, the knowledge base and the insights you added. |
-| **General** | The **General** badge. | The whole archive, read-only, across Recipes. |
+| **Recipe** | **+ New here** at the end of a Recipe's group, **Discuss in chat** on the Recipe, the **Chat** link in its experiment log, or the Recipe's button in the **Chat about** bar above the shots table. The last three open it with a question already typed. | That Recipe only, at one version: its versions, predictions, outcomes, shots, spread, the knowledge base and the insights you added. |
+| **General** | **+ New here** in the **General** group. | The whole archive, read-only, across Recipes. |
 | **Design** | **New Recipe**, then **Design it with the agent** (see below). | The Recipe being designed, your profiles, the knowledge base, and how this bean went in your other Recipes. |
 
-A Recipe conversation is about one version. **New conversation** starts on the current version and stays on it, so the list reads as a history of what was argued.
+A Recipe conversation is about one version. **+ New here** starts on the current version and stays on it, so the list reads as a history of what was argued.
 
-**The agent only proposes.** Every change is a card, and nothing changes until you answer it. It cannot touch the machine. A General conversation cannot change a Recipe, and tells you which badge to open. The agent also cannot dodge the Recipe's rules:
+**The agent only proposes.** Every change is a card, and nothing changes until you answer it. It cannot touch the machine. A General conversation cannot change a Recipe, and tells you to open a Recipe's group. The agent also cannot dodge the Recipe's rules:
 
 * A change needs a prediction.
 * A change that moves two things at once needs a reason they cannot be separated.
@@ -102,7 +102,7 @@ Accept and Decline on a card tell the agent. After an Accept it sends you to a n
 
 **Find patterns** (Knowledge page, Insights tab) reads the added insights of every Recipe and proposes general ones that several Recipes say in different words. It runs only when you press the button, and only once two Recipes have an insight. Approve writes the general insight and deletes the Recipe insights it came from. Dismiss keeps the proposal, so the next run knows you declined it.
 
-**Keep a conversation.** **Download log** in the conversation's header saves it as one JSON file. **Stop** cancels an answer mid-run. **Settings → Shot information** chooses what the agent is told about each shot.
+**Keep a conversation.** The download button (**Download log**) at the right of the conversation's header saves it as one JSON file. The line under the box you type in says what the agent can see here and how full its context is; click it to read the tools in full. **Stop** cancels an answer mid-run. **Settings → Shot information** chooses what the agent is told about each shot.
 
 ## A starting point for a new coffee
 

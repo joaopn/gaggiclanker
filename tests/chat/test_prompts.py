@@ -318,15 +318,17 @@ async def test_the_recipe_prompt_answers_a_declined_card_in_the_same_conversatio
     assert "never the same change again" in system
 
 
-async def test_the_general_prompt_sends_a_recipe_change_to_that_recipe_s_badge(
+async def test_the_general_prompt_sends_a_recipe_change_to_that_recipe_s_group(
     prompts: PromptService,
 ) -> None:
     system = (await prompts.load(GENERAL_CHAT_PROMPT, {"scope": "", "shot_fields": ""})).system
 
     assert "YOU CANNOT CHANGE A RECIPE HERE" in system
-    # The Chat page picks a Recipe with a badge above the conversation; the agent
+    # The Chat page picks a Recipe by its group in the conversation list; the agent
     # names what is on the screen, not the folders the page used to have.
-    assert "say which Recipe's badge to open" in " ".join(system.split())
+    assert "say which Recipe to start a conversation in (+ New here in its group)" in " ".join(
+        system.split()
+    )
     assert "folder" not in system
     assert "propose_recipe_version" not in system
     assert "query_shots" in system

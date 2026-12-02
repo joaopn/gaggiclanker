@@ -91,7 +91,7 @@ function thread(over: Partial<typeof THREAD> & { id: number }) {
  * The two Recipes the Recipes list serves, in the order the API sorts them.
  *
  * Kenya is the newer Recipe and is served second (Guji is matched automatically,
- * which the API sorts first), so "the newest Recipe" and "the first badge" are
+ * which the API sorts first), so "the newest Recipe" and "the first group" are
  * two different answers and a test can tell which one the page used.
  */
 const RECIPES = [
@@ -112,10 +112,10 @@ const RECIPES = [
 ];
 
 /**
- * A Recipe's badge above the chat, by the name it shows.
+ * A group's head in the conversation list, by the name it shows.
  *
- * Matched as a prefix: the badge's accessible name carries the current version
- * and the conversation count after the label.
+ * Matched as a prefix: the head's accessible name carries the current version after
+ * the label.
  */
 function folder(name: string) {
   return screen.getByRole("button", {
@@ -124,23 +124,23 @@ function folder(name: string) {
 }
 
 /**
- * The list a badge controls, shown or not.
+ * A group's conversations and its New line, open or folded.
  *
- * By id rather than by role: a list that is not open is `hidden`, which is the
- * point — out of the accessibility tree and still in the document, so
- * `aria-controls` resolves to something a reader can reach.
+ * The section is always there; what is under its head is drawn only while it is open.
  */
 function region(name: string) {
-  const id = folder(name).getAttribute("aria-controls") ?? "";
-  const element = document.getElementById(id);
-  if (!element) throw new Error(`aria-controls of "${name}" resolves to nothing`);
-  return element;
+  return screen.getByRole("region", { name: `Conversations in ${name}` });
 }
 
-/** Open a badge's list and hand back its region. */
+/** Press a group's head and hand back its region. */
 async function opened(user: ReturnType<typeof setupUser>, name: string) {
   await user.click(folder(name));
   return region(name);
+}
+
+/** The conversation's own pane: its header, transcript and composer. */
+function conversation() {
+  return screen.getByTestId("chat-conversation");
 }
 
 const DETAIL = {
@@ -252,20 +252,20 @@ describe("ChatPage folders", () => {
     expect(screen.queryByText(/Guji on the Niche v3/)).not.toBeInTheDocument();
   });
 
-  it("draws General and a badge per Recipe, including a Recipe nobody has asked about", async () => {
+  it("draws General and a group per Recipe, including a Recipe nobody has asked about", async () => {
     renderWithQueryClient(<ChatPage />);
 
     await screen.findByRole("button", { name: /^General/ });
     // Every non-archived Recipe, in the order the Recipes list served them, so the
-    // Recipe the machine is set up for comes first; each with its current version
-    // and how many conversations it holds, as the Shots page's bar names them.
-    const badges = within(screen.getByRole("navigation", { name: "Conversations by Recipe" }))
-      .getAllByRole("button")
-      .map((button) => button.textContent);
-    expect(badges).toEqual(["General0", "Guji on the Niche· v41", "Kenya AA on the Niche· v10"]);
-    // Kenya has no conversation yet and is a badge all the same: an empty
-    // list with a New button is how you start one.
-    expect(region("Kenya AA on the Niche")).toHaveTextContent("New");
+    // Recipe the machine is set up for comes first; each with its current version and
+    // no count of its conversations.
+    const heads = screen.getAllByTestId("chat-group-head").map((head) => head.textContent);
+    expect(heads).toEqual(["General", "Guji on the Nichev4", "Kenya AA on the Nichev1"]);
+    // Kenya has no conversation yet and is a group all the same: a New line under its
+    // head is how you start one.
+    expect(
+      within(region("Kenya AA on the Niche")).getByRole("button", { name: "New here" }),
+    ).toBeInTheDocument();
   });
 
   it("files a conversation under its Recipe's folder and not under General", async () => {
@@ -293,7 +293,7 @@ describe("ChatPage folders", () => {
     expect(titles[1]).toContain("the older one");
   });
 
-  it("keeps archived Recipes behind a toggle, as a badge per Recipe and not one list", async () => {
+  it("keeps archived Recipes behind a toggle, as a group per Recipe and not one list", async () => {
     const user = setupUser();
     getChatThreads.mockResolvedValue([
       thread({ id: 7, title: "the finished bag", recipe_id: 99, recipe_name: "Finished Ethiopia" }),
@@ -302,40 +302,40 @@ describe("ChatPage folders", () => {
     ]);
     renderWithQueryClient(<ChatPage />);
 
-    const toggle = await screen.findByRole("button", { name: "Show archived Recipes (2)" });
-    // Off by default: no archived Recipe's badge, and none of their conversations.
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    const toggle = await screen.findByRole("button", { name: "Archived Recipes (2)" });
+    // Off by default: no archived Recipe's group, and none of their conversations.
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: /^Finished Ethiopia/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Old decaf/ })).toBeNull();
     expect(screen.queryByText("the finished bag")).toBeNull();
 
     await user.click(toggle);
 
-    expect(screen.getByRole("button", { name: "Hide archived Recipes" })).toHaveAttribute(
-      "aria-pressed",
+    expect(screen.getByRole("button", { name: "Archived Recipes (2)" })).toHaveAttribute(
+      "aria-expanded",
       "true",
     );
-    // One badge per archived Recipe, each holding its own conversations only.
-    expect(folder("Old decaf")).toHaveTextContent("2");
+    // One group per archived Recipe, each holding its own conversations only, and
+    // folded until the person opens it.
+    expect(folder("Old decaf")).toHaveAttribute("aria-expanded", "false");
     const decaf = await opened(user, "Old decaf");
     expect(decaf).toHaveTextContent("last winter");
     expect(decaf).toHaveTextContent("more about last winter");
     expect(decaf).not.toHaveTextContent("the finished bag");
     // The bag is finished; the questions about it are not wrong, but there is
-    // no starting a new one. Asserted with the list open, so the absence is
-    // about the button and not about `hidden`.
+    // no starting a new one.
     expect(within(decaf).queryByRole("button", { name: /^New/ })).not.toBeInTheDocument();
     const finished = await opened(user, "Finished Ethiopia");
     expect(finished).toHaveTextContent("the finished bag");
     expect(finished).not.toHaveTextContent("last winter");
 
-    // Off again: the badges go, and the open list falls back to the newest Recipe.
-    await user.click(screen.getByRole("button", { name: "Hide archived Recipes" }));
+    // Off again: the groups go, and the open folder falls back to the newest Recipe.
+    await user.click(screen.getByRole("button", { name: "Archived Recipes (2)" }));
     expect(screen.queryByRole("button", { name: /^Finished Ethiopia/ })).toBeNull();
-    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-pressed", "true");
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("shows an archived Recipe's badge when its conversation is the one opened", async () => {
+  it("shows an archived Recipe's group when its conversation is the one opened", async () => {
     getChatThreads.mockResolvedValue([
       thread({ id: 7, title: "the finished bag", recipe_id: 99, recipe_name: "Finished Ethiopia" }),
     ]);
@@ -351,17 +351,20 @@ describe("ChatPage folders", () => {
     renderWithQueryClient(<ChatPage />, { initialEntries: ["/chat?thread=7"] });
 
     expect(await screen.findByRole("button", { name: /^Finished Ethiopia/ })).toHaveAttribute(
-      "aria-pressed",
+      "aria-expanded",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Hide archived Recipes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archived Recipes (1)" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
   it("shows no archived toggle when no archived Recipe has a conversation", async () => {
     renderWithQueryClient(<ChatPage />);
 
     await screen.findByRole("button", { name: /^General/ });
-    expect(screen.queryByRole("button", { name: /archived Recipes/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Archived Recipes/ })).not.toBeInTheDocument();
   });
 
   it("has no flavour text under the title", async () => {
@@ -381,14 +384,13 @@ describe("ChatPage folders", () => {
     expect(screen.queryByRole("button", { name: /Niche/ })).not.toBeInTheDocument();
   });
 
-  it("creates in the folder's scope and selects what it made", async () => {
+  it("creates in the group's scope and selects what it made", async () => {
     const user = setupUser();
     renderWithQueryClient(<ChatPage />);
 
     await screen.findByRole("button", { name: /^Kenya AA on the Niche/ });
-    const inside = await opened(user, "Kenya AA on the Niche");
     await user.click(
-      within(inside).getByRole("button", { name: "New conversation in Kenya AA on the Niche" }),
+      within(region("Kenya AA on the Niche")).getByRole("button", { name: "New here" }),
     );
 
     await waitFor(() => expect(createChatThread).toHaveBeenCalledWith({ title: "", recipe_id: 4 }));
@@ -401,40 +403,102 @@ describe("ChatPage folders", () => {
     renderWithQueryClient(<ChatPage />);
 
     await screen.findByRole("button", { name: /^General/ });
-    const inside = await opened(user, "General");
-    await user.click(within(inside).getByRole("button", { name: "New conversation in General" }));
+    await user.click(within(region("General")).getByRole("button", { name: "New here" }));
 
     await waitFor(() =>
       expect(createChatThread).toHaveBeenCalledWith({ title: "", recipe_id: null }),
     );
   });
 
-  it("shows one badge's list at a time: aria-pressed, a region that resolves, the rest hidden", async () => {
+  it("starts the top New conversation in the open group", async () => {
     const user = setupUser();
     renderWithQueryClient(<ChatPage />, { initialEntries: ["/chat?recipe=3"] });
 
-    const guji = await screen.findByRole("button", { name: /^Guji on the Niche/ });
-    const kenya = folder("Kenya AA on the Niche");
-    // Not open, and still rendered, so `aria-controls` names something a
-    // reader can reach.
-    expect(kenya).toHaveAttribute("aria-pressed", "false");
-    expect(region("Kenya AA on the Niche")).toHaveAttribute("hidden");
-    expect(guji).toHaveAttribute("aria-pressed", "true");
+    await screen.findByRole("button", { name: /^Guji on the Niche/ });
+    await user.click(screen.getByRole("button", { name: "New conversation" }));
 
-    await user.click(kenya);
-
-    expect(kenya).toHaveAttribute("aria-pressed", "true");
-    expect(region("Kenya AA on the Niche")).not.toHaveAttribute("hidden");
-    // Opening one closes the other: there is one list under the badges.
-    expect(guji).toHaveAttribute("aria-pressed", "false");
-    expect(region("Guji on the Niche")).toHaveAttribute("hidden");
-    // And pressing the open one again leaves it open: a badge picks, it does
-    // not fold the list away.
-    await user.click(kenya);
-    expect(kenya).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(createChatThread).toHaveBeenCalledWith({ title: "", recipe_id: 3 }));
   });
 
-  it("lists the open badge's conversations one per line, with the version first", async () => {
+  it("starts the top New conversation in the newest Recipe when the open group is archived", async () => {
+    const user = setupUser();
+    getChatThreads.mockResolvedValue([
+      thread({ id: 7, title: "the finished bag", recipe_id: 99, recipe_name: "Finished Ethiopia" }),
+    ]);
+    getChatThread.mockResolvedValue({
+      ...DETAIL,
+      thread: thread({ id: 7, recipe_id: 99, recipe_name: "Finished Ethiopia" }),
+    });
+    renderWithQueryClient(<ChatPage />, { initialEntries: ["/chat?thread=7"] });
+
+    await screen.findByRole("button", { name: /^Finished Ethiopia/ });
+    await user.click(screen.getByRole("button", { name: "New conversation" }));
+
+    await waitFor(() => expect(createChatThread).toHaveBeenCalledWith({ title: "", recipe_id: 4 }));
+  });
+
+  it("folds and unfolds a group from its head", async () => {
+    const user = setupUser();
+    renderWithQueryClient(<ChatPage />, { initialEntries: ["/chat?recipe=3"] });
+
+    await screen.findByRole("button", { name: /^Guji on the Niche/ });
+    const kenya = folder("Kenya AA on the Niche");
+    // Folded: nothing under the head, not even its New line.
+    expect(kenya).toHaveAttribute("aria-expanded", "false");
+    expect(
+      within(region("Kenya AA on the Niche")).queryByRole("button", { name: "New here" }),
+    ).toBeNull();
+
+    await user.click(kenya);
+
+    expect(kenya).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(region("Kenya AA on the Niche")).getByRole("button", { name: "New here" }),
+    ).toBeInTheDocument();
+    // General was never touched and stays as it was.
+    expect(folder("General")).toHaveAttribute("aria-expanded", "true");
+    await user.click(kenya);
+    expect(kenya).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("remembers a fold in this browser, over the page's own rule", async () => {
+    const user = setupUser();
+    // The newest Recipe would open by itself, and General always does.
+    window.localStorage.setItem(
+      "chat.groups.v1",
+      JSON.stringify({ "recipe-4": false, general: false, "recipe-3": true }),
+    );
+    renderWithQueryClient(<ChatPage />);
+
+    await screen.findByRole("button", { name: /^General/ });
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "false");
+    expect(folder("General")).toHaveAttribute("aria-expanded", "false");
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(folder("Kenya AA on the Niche"));
+    expect(JSON.parse(window.localStorage.getItem("chat.groups.v1") ?? "{}")).toEqual({
+      "recipe-4": true,
+      general: false,
+      "recipe-3": true,
+    });
+  });
+
+  it("opens General and the group holding the conversation on screen, and folds the rest", async () => {
+    getChatThreads.mockResolvedValue([
+      thread({ id: 1, title: "in Guji", recipe_id: 3 }),
+      thread({ id: 2, title: "in Kenya", recipe_id: 4, recipe_name: "Kenya AA on the Niche" }),
+    ]);
+    renderWithQueryClient(<ChatPage />, { initialEntries: ["/chat?thread=1"] });
+
+    await screen.findByRole("button", { name: /^Guji on the Niche/ });
+    expect(folder("General")).toHaveAttribute("aria-expanded", "true");
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "true");
+    // The newest Recipe is not open just for being the newest: the conversation decides.
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("in Kenya")).toBeNull();
+  });
+
+  it("lists the open group's conversations one per line, with the version first and no count", async () => {
     getChatThreads.mockResolvedValue([
       thread({ id: 1, title: "the live one", recipe_version_label: "v4", message_count: 6 }),
       thread({ id: 2, title: "the one before", recipe_version_label: "v3", message_count: 2 }),
@@ -444,11 +508,9 @@ describe("ChatPage folders", () => {
 
     await screen.findByRole("button", { name: /^Guji on the Niche/ });
     const rows = within(region("Guji on the Niche")).getAllByTestId("thread-row");
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "v4the live one6 messages",
-      "v3the one before2 messages",
-    ]);
+    expect(rows.map((row) => row.textContent)).toEqual(["v4the live one", "v3the one before"]);
     expect(region("Guji on the Niche")).not.toHaveTextContent("a general one");
+    expect(screen.queryByText(/messages/)).toBeNull();
   });
 
   it("opens the newest Recipe when nothing else says otherwise", async () => {
@@ -458,10 +520,9 @@ describe("ChatPage folders", () => {
 
     await screen.findByRole("button", { name: /^General/ });
     // Kenya was made last; Guji is only first in the Recipes list's order.
-    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-pressed", "true");
-    expect(folder("Guji on the Niche")).toHaveAttribute("aria-pressed", "false");
-    expect(folder("General")).toHaveAttribute("aria-pressed", "false");
-    // A first question lands there too, and the composer's card says so.
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "true");
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "false");
+    // A first question lands there too, and the conversation's header says so.
     expect(
       screen.getByText("A new conversation about Kenya AA on the Niche v1"),
     ).toBeInTheDocument();
@@ -475,37 +536,54 @@ describe("ChatPage folders", () => {
     renderWithQueryClient(<ChatPage />);
 
     await screen.findByRole("button", { name: /^General/ });
-    expect(folder("General")).toHaveAttribute("aria-pressed", "true");
+    expect(folder("General")).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("sends a first question to the badge the person opened", async () => {
+  it("sends a first question to the group a New line was pressed in", async () => {
     const user = setupUser();
     getChatThreads.mockResolvedValue([]);
     renderWithQueryClient(<ChatPage />);
 
     await screen.findByRole("button", { name: /^Guji on the Niche/ });
+    // Unfolding a group only shows it: the question still goes to the open folder.
     await opened(user, "Guji on the Niche");
-    expect(screen.getByText("A new conversation about Guji on the Niche v4")).toBeInTheDocument();
-    await opened(user, "General");
-    expect(screen.queryByText(/^A new conversation about/)).toBeNull();
+    expect(
+      screen.getByText("A new conversation about Kenya AA on the Niche v1"),
+    ).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Message"), "what is a 1:2 ratio?");
-    await user.click(screen.getByRole("button", { name: /send/i }));
+    await user.click(within(region("General")).getByRole("button", { name: "New here" }));
     await waitFor(() =>
       expect(createChatThread).toHaveBeenCalledWith({ title: "", recipe_id: null }),
     );
   });
 
-  it("opens the badge holding the selected conversation, over the newest Recipe", async () => {
+  it("leaves the open group open when another is unfolded, and keeps the scope", async () => {
+    const user = setupUser();
+    getChatThreads.mockResolvedValue([]);
+    renderWithQueryClient(<ChatPage />);
+
+    await screen.findByRole("button", { name: /^Guji on the Niche/ });
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(folder("Guji on the Niche"));
+
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "true");
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "true");
+    expect(folder("General")).toHaveAttribute("aria-expanded", "true");
+    await user.type(screen.getByLabelText("Message"), "how is it going?");
+    await user.click(screen.getByRole("button", { name: /send/i }));
+    await waitFor(() => expect(createChatThread).toHaveBeenCalledWith({ title: "", recipe_id: 4 }));
+  });
+
+  it("opens the group holding the selected conversation, over the newest Recipe", async () => {
     renderWithQueryClient(<ChatPage />, { initialEntries: ["/chat?thread=1"] });
 
     await screen.findByRole("button", { name: /^Guji on the Niche/ });
-    expect(folder("Guji on the Niche")).toHaveAttribute("aria-pressed", "true");
-    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-pressed", "false");
-    expect(folder("General")).toHaveAttribute("aria-pressed", "false");
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "true");
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("opens the badge an old ?set= link names, and rewrites the address in place", async () => {
+  it("opens the group an old ?set= link names, and rewrites the address in place", async () => {
     function Where() {
       const location = useLocation();
       return <output data-testid="where">{location.pathname + location.search}</output>;
@@ -519,7 +597,7 @@ describe("ChatPage folders", () => {
     );
 
     await screen.findByRole("button", { name: /^Guji on the Niche/ });
-    expect(folder("Guji on the Niche")).toHaveAttribute("aria-pressed", "true");
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "true");
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/chat?recipe=3"));
   });
 
@@ -527,16 +605,16 @@ describe("ChatPage folders", () => {
     renderWithQueryClient(<ChatPage />, { initialEntries: ["/chat?recipe=99"] });
 
     await screen.findByRole("button", { name: /^Kenya AA on the Niche/ });
-    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-pressed", "true");
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("the badges sit above the conversation", async () => {
+  it("puts the conversation list beside the conversation, before it", async () => {
     renderWithQueryClient(<ChatPage />);
 
-    const badges = await screen.findByRole("navigation", { name: "Conversations by Recipe" });
-    const composer = screen.getByLabelText("Message");
+    const list = await screen.findByRole("navigation", { name: "Conversations by Recipe" });
     expect(
-      badges.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING,
+      list.compareDocumentPosition(screen.getByLabelText("Message")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 });
@@ -626,7 +704,13 @@ describe("ChatPage", () => {
 
     await user.click(await screen.findByText("Why is Guji sour?"));
 
-    expect(await screen.findByTestId("chat-usage")).toHaveTextContent(
+    // Folded, the line says what it can do and how big the conversation is.
+    const line = await screen.findByRole("button", { name: /^It can see this Recipe only/ });
+    expect(line).toHaveTextContent(
+      "It can see this Recipe only · Context 55k of 200k tokens (92% cached)",
+    );
+    await user.click(line);
+    expect(screen.getByTestId("chat-usage")).toHaveTextContent(
       /^Context 55k of 200k tokens \(92% cached\)$/,
     );
     expect(screen.getByTestId("answer-usage")).toHaveTextContent(
@@ -700,7 +784,7 @@ describe("ChatPage", () => {
     // The folder the question will land in is open, and the composer's card
     // says so — with the version it would land on, which is the Recipe's current.
     await screen.findByRole("button", { name: /^Guji on the Niche/ });
-    expect(folder("Guji on the Niche")).toHaveAttribute("aria-pressed", "true");
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("A new conversation about Guji on the Niche v4")).toBeInTheDocument();
     // A Recipe link on its own creates nothing until something is sent.
     expect(openChatThread).not.toHaveBeenCalled();
@@ -716,7 +800,7 @@ describe("ChatPage", () => {
     getRecipes.mockResolvedValue({ items: [] });
     renderWithQueryClient(<ChatPage />);
 
-    expect(await screen.findByText("General")).toBeInTheDocument();
+    expect(await within(conversation()).findByText("General")).toBeInTheDocument();
   });
 
   it("opens or continues a version's conversation from a Discuss link", async () => {
@@ -753,6 +837,7 @@ describe("ChatPage", () => {
   });
 
   it("asks for the tool list of the kind of conversation it is showing", async () => {
+    const user = setupUser();
     getChatTools.mockResolvedValue({
       tools: [
         { name: "list_recipe_shots", permission: "read", description: "this Recipe's shots" },
@@ -763,6 +848,9 @@ describe("ChatPage", () => {
 
     await screen.findByTestId("chat-transcript");
     await waitFor(() => expect(getChatTools).toHaveBeenCalledWith("recipe"));
+    // One folded line under the composer, which opens to the full sentence.
+    expect(screen.queryByTestId("chat-tools")).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /^It can see this Recipe only/ }));
     expect(screen.getByTestId("chat-tools")).toHaveTextContent("list_recipe_shots");
     expect(screen.getByTestId("chat-tools")).toHaveTextContent("It can see this Recipe only");
   });
@@ -819,7 +907,7 @@ describe("ChatPage, a Recipe being designed", () => {
     recipe_version_label: "v1",
   });
 
-  it("marks the badge of a Recipe being designed, and no other", async () => {
+  it("marks the group of a Recipe being designed, and no other", async () => {
     getRecipes.mockResolvedValue({ items: DESIGNING });
     renderWithQueryClient(<ChatPage />);
 
@@ -832,6 +920,7 @@ describe("ChatPage, a Recipe being designed", () => {
   });
 
   it("asks for the design tools for a conversation on a Recipe being designed", async () => {
+    const user = setupUser();
     getRecipes.mockResolvedValue({ items: DESIGNING });
     getChatThreads.mockResolvedValue([DESIGN_THREAD]);
     getChatThread.mockResolvedValue({ ...DETAIL, thread: DESIGN_THREAD });
@@ -843,6 +932,11 @@ describe("ChatPage, a Recipe being designed", () => {
     await waitFor(() => expect(getChatTools).toHaveBeenCalledWith("recipe", { designing: true }));
     // Only that list: the ordinary Recipe list would be tools the agent does not have.
     expect(getChatTools).not.toHaveBeenCalledWith("recipe");
+    await user.click(
+      await screen.findByRole("button", {
+        name: /^It is designing this Recipe's version 1 with you/,
+      }),
+    );
     expect(await screen.findByTestId("chat-tools")).toHaveTextContent("propose_initial_recipe");
     expect(screen.getByTestId("chat-tools")).toHaveTextContent("designing this Recipe's version 1");
   });
@@ -1125,6 +1219,9 @@ describe("ChatPage, coming back to it", () => {
   it("reopens the conversation that was open when the person clicked away", async () => {
     const user = setupUser();
     app("/chat");
+    // Guji's group starts folded: Kenya is the newest Recipe.
+    await screen.findByRole("button", { name: /^Guji on the Niche/ });
+    await opened(user, "Guji on the Niche");
     await user.click(await screen.findByText("Why is Guji sour?"));
     expect(await screen.findByTestId("chat-transcript")).toHaveTextContent(
       "Grind two clicks finer.",
@@ -1142,19 +1239,18 @@ describe("ChatPage, coming back to it", () => {
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/chat?thread=1"));
   });
 
-  it("reopens the badge the person opened when no conversation was", async () => {
-    const user = setupUser();
+  it("reopens the folder remembered when no conversation was open", async () => {
+    // Left by a New line whose conversation was never made: only that, and a picked
+    // conversation, move the open folder.
+    window.localStorage.setItem(
+      "chat.position.v1",
+      JSON.stringify({ thread: null, folder: "recipe-3" }),
+    );
     app("/chat");
-    await screen.findByRole("button", { name: /^Guji on the Niche/ });
-    await opened(user, "Guji on the Niche");
-
-    await user.click(screen.getByRole("link", { name: "Shots" }));
-    await screen.findByText("The shots");
-    await user.click(screen.getByRole("link", { name: "Chat" }));
 
     await screen.findByRole("button", { name: /^Guji on the Niche/ });
-    expect(folder("Guji on the Niche")).toHaveAttribute("aria-pressed", "true");
-    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-pressed", "false");
+    expect(folder("Guji on the Niche")).toHaveAttribute("aria-expanded", "true");
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "false");
     expect(conversationTitle()).toBe("New conversation");
   });
 
@@ -1173,7 +1269,7 @@ describe("ChatPage, coming back to it", () => {
     await user.click(screen.getByRole("link", { name: "Chat" }));
 
     await waitFor(() => expect(conversationTitle()).toBe("New conversation"));
-    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-pressed", "true");
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/chat$/);
 
     // And it stays forgotten: the next visit does not ask for it again.
@@ -1198,7 +1294,7 @@ describe("ChatPage, coming back to it", () => {
     app("/chat?recipe=4");
 
     await screen.findByRole("button", { name: /^Kenya AA on the Niche/ });
-    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-pressed", "true");
+    expect(folder("Kenya AA on the Niche")).toHaveAttribute("aria-expanded", "true");
     expect(conversationTitle()).toBe("New conversation");
     expect(getChatThread).not.toHaveBeenCalled();
   });

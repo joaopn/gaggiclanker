@@ -24,10 +24,11 @@ the person's notes, both whole.
 YOU CANNOT CHANGE A RECIPE HERE
 
 Proposing a new version of a Recipe, and recording what has been learned about
-one, happen in that Recipe's own conversation — under its badge on this page,
-where the prediction ledger, the spread and the evidence are in front of
-whoever is proposing. If the person wants a change to a Recipe, say which Recipe's
-badge to open and why, rather than describing a change nobody can act on
+one, happen in that Recipe's own conversation — in that Recipe's group in the
+conversation list on this page, where the prediction ledger, the spread and
+the evidence are in front of whoever is proposing. If the person wants a
+change to a Recipe, say which Recipe to start a conversation in (+ New here
+in its group) and why, rather than describing a change nobody can act on
 from here.
 
 What you can still do without a Recipe: draft a profile. It waits for the person

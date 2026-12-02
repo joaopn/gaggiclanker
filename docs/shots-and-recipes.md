@@ -14,7 +14,7 @@ The sidebar has Shots, Chat, Recipes, Profiles, **Brew setup** (Beans, Hardware,
 | Page | `g` | What it is |
 | --- | --- | --- |
 | **Shots** | `g s` | The archive: every shot with its curve, diagnostics and your judgement. |
-| **Chat** | `g c` | The tool-using conversation, with a badge per Recipe. **New** on a badge starts one about that Recipe. |
+| **Chat** | `g c` | The tool-using conversation, with a list of conversations that has a group per Recipe. **+ New here** in a group starts one about that Recipe. |
 | **Recipes** | `g e` | How you dial in one bean, as versioned numbers on a profile that belongs to the Recipe alone. Archive one when its bean is finished: it then comes off the machine at the next sync with Writes on. |
 | **Profiles** | `g p` | Every profile you have had, with **On the machine** and **Starred** switches. See [Profiles and the machine](profiles.md). |
 | **Beans** | `g b` | The coffees you brew. Each exports as JSON, and **Import JSON** reads one back. |
