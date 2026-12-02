@@ -222,6 +222,8 @@ describe("ChatTranscript", () => {
 
     expect(screen.queryByText("Input")).not.toBeInTheDocument();
 
+    // The reading call sits in the fold; open it, then the row.
+    await user.click(screen.getByRole("button", { name: /Looked at shot 129/ }));
     await user.click(screen.getByRole("button", { name: /get_shot/ }));
 
     // Both halves: the arguments the model chose, and what came back. Either
