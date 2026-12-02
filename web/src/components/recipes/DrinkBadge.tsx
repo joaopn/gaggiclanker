@@ -3,6 +3,16 @@ import { drinkLabel } from "@/lib/drinks";
 import { cn } from "@/lib/utils";
 
 /**
+ * A drink's colours as inline style: its own tokens, or Other's when the stylesheet has none for
+ * it. Shared with the New Recipe dialog's drink line, so a picked drink is filled the way its
+ * badge is everywhere else.
+ */
+export function drinkColours(drink: string): React.CSSProperties {
+  const token = (part: string) => `var(--drink-${drink}-${part}, var(--drink-other-${part}))`;
+  return { backgroundColor: token("bg"), color: token("fg"), borderColor: token("border") };
+}
+
+/**
  * The drink of one Recipe version, in its word and its colour.
  *
  * Absent means no drink stated, or a shot filed under no Recipe: there is no "unknown" badge, so
@@ -39,7 +49,6 @@ function NamedDrinkBadge({
   testId: string;
 }) {
   const vocab = useVocabulary();
-  const token = (part: string) => `var(--drink-${drink}-${part}, var(--drink-other-${part}))`;
   return (
     <span
       data-testid={testId}
@@ -48,11 +57,7 @@ function NamedDrinkBadge({
         "inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-medium text-xs",
         className,
       )}
-      style={{
-        backgroundColor: token("bg"),
-        color: token("fg"),
-        borderColor: token("border"),
-      }}
+      style={drinkColours(drink)}
     >
       {drinkLabel(vocab.data?.drinks, drink)}
     </span>

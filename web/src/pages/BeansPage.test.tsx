@@ -459,7 +459,7 @@ describe("BeansPage", () => {
     // Pre-selected, because the whole point of the shortcut is not having to
     // find the coffee you are looking at in a picker.
     const dialog = await screen.findByTestId("new-recipe-dialog");
-    expect(dialog).toHaveTextContent("Start the Recipe");
+    expect(dialog).toHaveTextContent("How do you want to start?");
     await waitFor(() => expect(screen.getByLabelText("Bean")).toHaveValue("1"));
   });
 
@@ -471,7 +471,7 @@ describe("BeansPage", () => {
       await screen.findByRole("button", { name: "Start a Recipe from Ethiopia Guji" }),
     );
     await waitFor(() => expect(screen.getByLabelText("Bean")).toHaveValue("1"));
-    await user.click(screen.getByTestId("design-with-agent"));
+    await user.click(screen.getByTestId("part-design"));
 
     // The bag is picked; the grinder is the one thing left before it can start.
     expect(await screen.findByTestId("design-needs-grinder")).toBeInTheDocument();

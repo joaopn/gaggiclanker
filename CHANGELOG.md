@@ -13,6 +13,12 @@ database.
 
 ## [Unreleased]
 
+### New Recipe is one compact window
+
+- The New Recipe window no longer shows one long form with two folded sections. The top is shared: the bean and the grinder, a "Will be called …" line with **Rename**, the drink as one line of badges, and a folded **Optional** holding the drink notes and your usual espresso grind (it shows what you filled while closed). Below it, **How do you want to start?** offers **Conversation**, **Suggestions** (both marked AI) and **Manual**; picking one opens its part, picking it again folds it, picking another swaps. What you typed stays when you swap, and a suggestion run you asked for is still there when you reopen Suggestions.
+- Enter in the shared fields, or in the Conversation and Suggestions parts, never starts a Recipe by hand; only **Start the Recipe** in Manual does. The usual espresso grind is asked for once, under Optional, for both AI ways.
+- No database change.
+
 ### The new-coffee form can be filled from text pasted from a roaster's page
 
 - On the Beans page, "Add a coffee" can read text you copied from a roaster's product page and fill in the form: the name, roaster, origin, process, roast level, decaf, acidity, intensity and sweetness, and the roaster's description. It uses the configured model and is best-effort: a field the text does not settle is left empty, and a scale printed on another range is converted to 1 to 5. Nothing is saved until you check the form and press Save.

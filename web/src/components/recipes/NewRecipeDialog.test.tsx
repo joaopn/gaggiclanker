@@ -185,11 +185,40 @@ async function pickBean() {
   await user.selectOptions(screen.getByLabelText("Bean"), "1");
 }
 
-async function pickProfile(id: string) {
+/** The choice a person makes below the shared top; picking the open one would fold it. */
+async function openPart(part: "design" | "suggest" | "manual") {
+  const toggle = await screen.findByTestId(`part-${part}`);
+  if (toggle.getAttribute("aria-expanded") !== "true") await setupUser().click(toggle);
+}
+
+async function openManual() {
+  await openPart("manual");
+}
+
+/** The profile picker of whichever part is open: Profile in Manual, Fork from in Conversation. */
+async function pickProfile(id: string, label = "Profile") {
   const user = setupUser();
   await screen.findByRole("option", { name: "9 Bar Espresso" });
-  await user.selectOptions(screen.getByLabelText("Profile"), id);
+  await user.selectOptions(screen.getByLabelText(label), id);
 }
+
+async function openOptional() {
+  const toggle = await screen.findByTestId("optional-toggle");
+  if (toggle.getAttribute("aria-expanded") !== "true") await setupUser().click(toggle);
+}
+
+/** Rename, type the name, and finish with Enter as a person can. */
+async function typeName(text: string) {
+  const user = setupUser();
+  if (!screen.queryByLabelText("Name")) {
+    await user.click(screen.getByRole("button", { name: "Rename" }));
+  }
+  const field = screen.getByLabelText("Name");
+  await user.clear(field);
+  await user.type(field, `${text}{Enter}`);
+}
+
+const nameLine = () => screen.getByTestId("new-recipe-name-line");
 
 describe("NewRecipeDialog", () => {
   it("offers what the server says a Recipe may start on: profiles with no Recipe, then machine files", async () => {
@@ -197,6 +226,7 @@ describe("NewRecipeDialog", () => {
       items: [choice(7, "9 Bar Espresso"), choice(14, "Switched off"), choice(20, "A file")],
     });
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+    await openManual();
 
     await screen.findByRole("option", { name: "9 Bar Espresso" });
 
@@ -243,6 +273,7 @@ describe("NewRecipeDialog", () => {
 
     it("is offered after the free ones, under a heading saying a pick duplicates it", async () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       const taken = await screen.findByRole("option", { name: "Lever 6 bar (Kenya)" });
 
@@ -261,6 +292,7 @@ describe("NewRecipeDialog", () => {
     it("opens Duplicate Profile on its active version, and Cancel leaves the pick as it was", async () => {
       const user = setupUser();
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
       await pickProfile("7");
 
       await user.selectOptions(screen.getByLabelText("Profile"), "taken:30");
@@ -297,6 +329,7 @@ describe("NewRecipeDialog", () => {
         return { id: 12, label: "Lever for Guji", current_version_id: 41 };
       });
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
       await screen.findByRole("option", { name: "Lever 6 bar (Kenya)" });
 
       await user.selectOptions(screen.getByLabelText("Profile"), "taken:30");
@@ -314,26 +347,24 @@ describe("NewRecipeDialog", () => {
     });
   });
 
-  it("starts a Recipe from one screen", async () => {
+  it("starts a Recipe by hand from the Manual part", async () => {
     const user = setupUser();
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
 
-    // Every manual option is on the first screen: no steps, no Next.
+    // Nothing is asked until a way of starting is picked, and Enter up here starts nothing.
+    expect(await screen.findByTestId("part-manual")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("new-recipe-form")).not.toBeInTheDocument();
+    await openManual();
     const form = await screen.findByTestId("new-recipe-form");
-    for (const label of [
-      "Name",
-      "Bean",
-      "Grinder",
-      "Profile",
-      "Grind",
-      "Dose (g)",
-      "Target yield (g)",
-      "What are you trying? (optional)",
-    ]) {
-      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    for (const label of ["Profile", "Grind", "Dose (g)", "Target yield (g)"]) {
+      expect(within(form).getByLabelText(label)).toBeInTheDocument();
     }
+    // The shared top is outside the form: Enter in it never starts a Recipe by hand.
+    expect(form).not.toContainElement(screen.getByLabelText("Bean"));
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
     expect(form).toContainElement(screen.getByRole("button", { name: "Start the Recipe" }));
+    // The intent is one link away, not a field in the way.
+    expect(screen.queryByLabelText("What are you trying? (optional)")).not.toBeInTheDocument();
 
     // The bean and the profile are what a Recipe cannot start without.
     expect(screen.getByRole("button", { name: "Start the Recipe" })).toBeDisabled();
@@ -347,7 +378,10 @@ describe("NewRecipeDialog", () => {
     await pickProfile("7");
     await user.type(screen.getByLabelText("Grind"), "22");
     await user.type(screen.getByLabelText("Dose (g)"), "18");
-    await user.type(screen.getByLabelText("What are you trying? (optional)"), "baseline");
+    await user.click(screen.getByRole("button", { name: "＋ Add what you're trying (optional)" }));
+    const intent = screen.getByLabelText("What are you trying? (optional)");
+    expect(intent).toHaveFocus();
+    await user.type(intent, "baseline");
 
     await user.click(screen.getByRole("button", { name: "Start the Recipe" }));
 
@@ -371,18 +405,26 @@ describe("NewRecipeDialog", () => {
   });
 
   describe("the name", () => {
-    it("is the first field, empty, and says when it fills itself in", async () => {
+    it("is a line saying what it will be called, and Rename opens the field", async () => {
+      const user = setupUser();
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
 
-      const form = await screen.findByTestId("new-recipe-form");
-      const name = screen.getByLabelText("Name");
-      expect(form.querySelector("input, select")).toBe(name);
-      expect(name).toHaveValue("");
-      expect(name).toHaveAttribute("placeholder", "Autofilled when bean and grinder are selected");
+      // Nothing to name it after yet.
+      expect(await screen.findByTestId("new-recipe-name-line")).toHaveTextContent(
+        "Named after the bean and grinder once you pick them.",
+      );
+      expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
 
-      // A bean alone is not enough: the grinder is what tells two Recipes of one bean apart.
+      // A bean alone is named for the bean, as the server will name it.
       await pickBean();
+      expect(nameLine()).toHaveTextContent("Will be called Ethiopia Guji");
+
+      await user.click(screen.getByRole("button", { name: "Rename" }));
+      const name = screen.getByLabelText("Name");
+      expect(name).toHaveFocus();
       expect(name).toHaveValue("");
+      expect(name).toHaveAttribute("maxlength", "200");
+      expect(name).toHaveAttribute("placeholder", "Autofilled when bean and grinder are selected");
     });
 
     it("fills in once the bean and the grinder are picked, and follows a new grinder", async () => {
@@ -393,41 +435,53 @@ describe("NewRecipeDialog", () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
 
       await pickGrinder();
-      expect(screen.getByLabelText("Name")).toHaveValue("");
+      expect(nameLine()).toHaveTextContent("Named after the bean and grinder once you pick them.");
       await pickBean();
-      expect(screen.getByLabelText("Name")).toHaveValue("Ethiopia Guji (Niche Zero)");
+      expect(nameLine()).toHaveTextContent("Will be called Ethiopia Guji (Niche Zero)");
 
       await user.selectOptions(screen.getByLabelText("Grinder"), "2");
-      expect(screen.getByLabelText("Name")).toHaveValue("Ethiopia Guji (Mazzer Mini)");
+      expect(nameLine()).toHaveTextContent("Will be called Ethiopia Guji (Mazzer Mini)");
 
       // Unpicked, the grinder takes its part of the name with it.
       await user.selectOptions(screen.getByLabelText("Grinder"), "");
+      expect(nameLine()).toHaveTextContent("Will be called Ethiopia Guji");
+      expect(nameLine()).not.toHaveTextContent("Mazzer");
+      await user.click(screen.getByRole("button", { name: "Rename" }));
       expect(screen.getByLabelText("Name")).toHaveValue("");
     });
 
-    it("never replaces a name typed by hand", async () => {
+    it("never replaces a name typed by hand, and Enter in the field starts nothing", async () => {
       const user = setupUser();
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
 
       await pickBean();
       await pickGrinder();
-      const name = screen.getByLabelText("Name");
-      await user.clear(name);
-      await user.type(name, "Guji, the long one");
+      await user.click(screen.getByRole("button", { name: "Rename" }));
+      expect(screen.getByLabelText("Name")).toHaveValue("Ethiopia Guji (Niche Zero)");
+      await typeName("Guji, the long one");
+      // Enter turned the field back into the line, and nothing was created.
+      expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+      expect(nameLine()).toHaveTextContent("Will be called Guji, the long one");
+      expect(createRecipe).not.toHaveBeenCalled();
+
       await user.selectOptions(screen.getByLabelText("Grinder"), "");
       await user.selectOptions(screen.getByLabelText("Grinder"), "1");
+      expect(nameLine()).toHaveTextContent("Will be called Guji, the long one");
 
-      expect(name).toHaveValue("Guji, the long one");
+      // Done does the same as Enter.
+      await user.click(screen.getByRole("button", { name: "Rename" }));
+      await user.click(screen.getByRole("button", { name: "Done" }));
+      expect(nameLine()).toHaveTextContent("Will be called Guji, the long one");
     });
 
     it("fills in for a bean handed in by the Beans page once a grinder is picked", async () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} initialBeanId={1} />);
 
       await screen.findByRole("option", { name: /Ethiopia Guji/ });
-      expect(screen.getByLabelText("Name")).toHaveValue("");
+      expect(nameLine()).not.toHaveTextContent("Niche Zero");
       await pickGrinder();
 
-      expect(screen.getByLabelText("Name")).toHaveValue("Ethiopia Guji (Niche Zero)");
+      expect(nameLine()).toHaveTextContent("Will be called Ethiopia Guji (Niche Zero)");
     });
 
     it("is the bean's name for pre-ground coffee left unnamed", async () => {
@@ -435,6 +489,7 @@ describe("NewRecipeDialog", () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
 
       await pickBean();
+      await openManual();
       await pickProfile("7");
       await user.click(screen.getByRole("button", { name: "Start the Recipe" }));
 
@@ -461,6 +516,7 @@ describe("NewRecipeDialog", () => {
 
     await screen.findByRole("option", { name: /Ethiopia Guji/ });
     expect(screen.getByLabelText("Bean")).toHaveValue("1");
+    await openManual();
     await pickProfile("7");
     expect(screen.getByRole("button", { name: "Start the Recipe" })).toBeEnabled();
   });
@@ -472,6 +528,7 @@ describe("NewRecipeDialog", () => {
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={onOpenChange} />);
 
     await pickBean();
+    await openManual();
     await pickProfile("7");
     await user.type(screen.getByLabelText("Dose (g)"), "18");
     await user.click(screen.getByRole("button", { name: "Start the Recipe" }));
@@ -487,6 +544,7 @@ describe("NewRecipeDialog", () => {
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} onCreated={onCreated} />);
 
     await pickBean();
+    await openManual();
     await pickProfile("7");
     await user.click(screen.getByRole("button", { name: "Start the Recipe" }));
 
@@ -494,19 +552,19 @@ describe("NewRecipeDialog", () => {
   });
 
   describe("the starting-point shortcut", () => {
-    it("is folded away until asked for", async () => {
+    it("is not mounted until its choice is picked", async () => {
       renderWithQueryClient(<NewRecipeDialog open initialBeanId={1} onOpenChange={() => {}} />);
 
       const user = setupUser();
-      const toggle = await screen.findByTestId("suggest-starting-point");
+      const toggle = await screen.findByTestId("part-suggest");
       expect(toggle).toHaveAttribute("aria-expanded", "false");
-      // The controlled region exists folded too, so `aria-controls` resolves.
+      // The controlled region exists unpicked too, so `aria-controls` resolves.
       const region = screen.getByTestId("suggest-region");
       expect(toggle.getAttribute("aria-controls")).toBe(region.id);
       expect(region).not.toBeVisible();
       expect(region).toBeEmptyDOMElement();
       expect(screen.queryByTestId("starting-point-step")).not.toBeInTheDocument();
-      // Folded, it costs nothing: not even the free similar-Recipe query runs.
+      // Unpicked, it costs nothing: not even the free similar-Recipe query runs.
       await screen.findByRole("option", { name: "Niche Zero" });
       await user.selectOptions(screen.getByLabelText("Grinder"), "1");
       expect(getSimilarRecipes).not.toHaveBeenCalled();
@@ -528,8 +586,8 @@ describe("NewRecipeDialog", () => {
 
       await screen.findByRole("option", { name: "Niche Zero" });
       await user.selectOptions(screen.getByLabelText("Grinder"), "1");
-      await user.click(screen.getByTestId("suggest-starting-point"));
-      expect(screen.getByTestId("suggest-starting-point")).toHaveAttribute("aria-expanded", "true");
+      await openPart("suggest");
+      expect(screen.getByTestId("part-suggest")).toHaveAttribute("aria-expanded", "true");
 
       // The button is rendered disabled until the bag has resolved — a
       // suggestion with nothing to anchor it could only be general.
@@ -551,6 +609,7 @@ describe("NewRecipeDialog", () => {
   describe("the recipe fills in from the profile", () => {
     it("fills the target yield when a profile is picked", async () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       await pickProfile("7");
 
@@ -562,6 +621,7 @@ describe("NewRecipeDialog", () => {
 
     it("replaces the number a previous profile filled when the profile changes", async () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       await pickProfile("7");
       await pickProfile("8");
@@ -573,6 +633,7 @@ describe("NewRecipeDialog", () => {
     it("never overwrites a value typed by hand", async () => {
       const user = setupUser();
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       await pickProfile("7");
       const yieldField = screen.getByLabelText("Target yield (g)");
@@ -588,6 +649,7 @@ describe("NewRecipeDialog", () => {
     it("never overwrites a value typed before any profile was picked", async () => {
       const user = setupUser();
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       await user.type(await screen.findByLabelText("Target yield (g)"), "50");
       await pickProfile("7");
@@ -597,6 +659,7 @@ describe("NewRecipeDialog", () => {
 
     it("shows the picked profile's temperature, read-only, and follows a new pick", async () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       // Nothing to type into: the machine brews at the profile's temperature.
       expect(screen.queryByRole("textbox", { name: "Temperature (°C)" })).not.toBeInTheDocument();
@@ -604,29 +667,27 @@ describe("NewRecipeDialog", () => {
       const cell = () => screen.getByRole("group", { name: "Temperature (°C)" });
       await waitFor(() => expect(cell()).toHaveTextContent("—"));
       expect(screen.getByTestId("temperature-from-profile")).toHaveTextContent(
-        "The brew temperature comes from the profile.",
+        "The temperature is the profile's.",
       );
 
       await pickProfile("7");
 
       expect(cell()).toHaveTextContent("93 °C");
       expect(screen.getByTestId("temperature-from-profile")).toHaveTextContent(
-        "The machine brews at the temperature 9 Bar Espresso states.",
-      );
-      expect(screen.getByTestId("temperature-from-profile")).toHaveTextContent(
-        "edit it on the machine and pick the new version here, or draft one on the Profiles page",
+        "Brews at 93 °C: the temperature is the profile's.",
       );
 
       // A second pick moves it: this number is the profile's, and switching
       // profiles is the only way it ever changes.
       await pickProfile("8");
       expect(cell()).toHaveTextContent("94 °C");
-      expect(screen.getByTestId("temperature-from-profile")).toHaveTextContent("Adaptive v2");
+      expect(screen.getByTestId("temperature-from-profile")).toHaveTextContent("Brews at 94 °C");
     });
 
     it("sends no temperature when the Recipe is created", async () => {
       const user = setupUser();
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       await pickBean();
       await pickProfile("7");
@@ -653,6 +714,7 @@ describe("NewRecipeDialog", () => {
       getProfileChoices.mockResolvedValue({ items: [choice(7, "Says nothing")] });
       const user = setupUser();
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       await screen.findByRole("option", { name: "Says nothing" });
       await user.selectOptions(screen.getByLabelText("Profile"), "7");
@@ -665,6 +727,7 @@ describe("NewRecipeDialog", () => {
 
     it("leaves the yield alone when the profile states none", async () => {
       renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
+      await openManual();
 
       await pickProfile("7");
       await pickProfile("9");
@@ -680,55 +743,78 @@ describe("NewRecipeDialog", () => {
 });
 
 describe("NewRecipeDialog, the drink", () => {
-  it("offers the server's drinks in a native select, Espresso preselected, with its covers line under it", async () => {
+  const drinkBadges = () => within(screen.getByRole("group", { name: "Drink" }));
+
+  it("offers the server's drinks as one line of badges, Espresso pressed, one at a time", async () => {
     const user = setupUser();
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
 
-    const select = (await screen.findByLabelText("Drink")) as HTMLSelectElement;
-    expect(select.tagName).toBe("SELECT");
-    await screen.findByRole("option", { name: "Latte" });
+    await screen.findByRole("button", { name: "Latte" });
     expect(
-      within(select)
-        .getAllByRole("option")
-        .map((option) => option.textContent),
+      drinkBadges()
+        .getAllByRole("button")
+        .map((badge) => badge.textContent),
     ).toEqual(vocabulary.drinks.map((drink) => drink.label));
-    expect(select.value).toBe("espresso");
-    expect(screen.getByTestId("drink-covers")).toHaveTextContent(
-      "the shot as it comes out, any ratio",
+    expect(drinkBadges().getByRole("button", { name: "Espresso" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
 
-    // The line under the select follows the selection.
-    await user.selectOptions(select, "cappuccino");
-    expect(screen.getByTestId("drink-covers")).toHaveTextContent(
-      "a little milk: macchiato, cortado, flat white, cappuccino",
+    await user.click(drinkBadges().getByRole("button", { name: "Cappuccino" }));
+    expect(drinkBadges().getByRole("button", { name: "Cappuccino" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
-    expect(select).toHaveAccessibleDescription(/a little milk/);
+    expect(drinkBadges().getByRole("button", { name: "Espresso" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    // The picked one is filled in its own drink's colours.
+    expect(drinkBadges().getByRole("button", { name: "Cappuccino" }).style.backgroundColor).toBe(
+      "var(--drink-cappuccino-bg, var(--drink-other-bg))",
+    );
+    expect(drinkBadges().getByRole("button", { name: "Espresso" }).style.backgroundColor).toBe("");
   });
 
-  it("carries each drink's covers line on its option as a title", async () => {
+  it("carries each drink's covers line on its badge as a title", async () => {
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
-    const select = await screen.findByLabelText("Drink");
-    await screen.findByRole("option", { name: "Latte" });
-    const titles = within(select)
-      .getAllByRole("option")
-      .map((option) => option.getAttribute("title"));
+    await screen.findByRole("button", { name: "Latte" });
+    const titles = drinkBadges()
+      .getAllByRole("button")
+      .map((badge) => badge.getAttribute("title"));
     expect(titles).toEqual(vocabulary.drinks.map((drink) => drink.covers));
   });
 
-  it("has a Drink notes field with its hint", async () => {
-    renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
-    const notes = await screen.findByLabelText("Drink notes");
-    expect(notes).toHaveAccessibleDescription(
-      "How the drink is made around the shot. Later versions keep it until you change it.",
-    );
+  it("keeps the drink notes under Optional, which says what was filled while closed", async () => {
+    const user = setupUser();
+    renderWithQueryClient(<NewRecipeDialog open initialBeanId={1} onOpenChange={() => {}} />);
+    const toggle = await screen.findByTestId("optional-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const region = screen.getByTestId("optional-region");
+    expect(toggle.getAttribute("aria-controls")).toBe(region.id);
+    expect(region).not.toBeVisible();
+
+    await openOptional();
+    expect(region).toBeVisible();
+    expect(screen.getByLabelText("Drink notes")).toHaveAttribute("maxlength", "500");
+    expect(screen.getByLabelText("Usual espresso grind")).toBeInTheDocument();
+    await pickGrinder();
+    await user.type(screen.getByLabelText("Usual espresso grind on the Niche Zero"), "20");
+    await user.type(screen.getByLabelText("Drink notes"), "oat milk");
+
+    await user.click(toggle);
+    expect(region).not.toBeVisible();
+    expect(toggle).toHaveTextContent("· oat milk · usual grind 20");
   });
 
   it("sends the chosen drink and notes to POST /api/recipes", async () => {
     const user = setupUser();
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
     await pickBean();
+    await openManual();
     await pickProfile("7");
-    await user.selectOptions(screen.getByLabelText("Drink"), "latte");
+    await user.click(drinkBadges().getByRole("button", { name: "Latte" }));
+    await openOptional();
     await user.type(screen.getByLabelText("Drink notes"), "  oat milk, ~150 ml ");
     await user.click(screen.getByRole("button", { name: "Start the Recipe" }));
 
@@ -742,6 +828,7 @@ describe("NewRecipeDialog, the drink", () => {
     const user = setupUser();
     renderWithQueryClient(<NewRecipeDialog open onOpenChange={() => {}} />);
     await pickBean();
+    await openManual();
     await pickProfile("7");
     await user.click(screen.getByRole("button", { name: "Start the Recipe" }));
     await waitFor(() => expect(createRecipe).toHaveBeenCalled());
@@ -755,9 +842,10 @@ describe("NewRecipeDialog, the drink", () => {
     renderWithQueryClient(<NewRecipeDialog open initialBeanId={1} onOpenChange={() => {}} />);
     await screen.findByRole("option", { name: "Niche Zero" });
     await user.selectOptions(screen.getByLabelText("Grinder"), "1");
-    await user.selectOptions(await screen.findByLabelText("Drink"), "americano");
+    await user.click(await screen.findByRole("button", { name: "Americano" }));
+    await openOptional();
     await user.type(screen.getByLabelText("Drink notes"), "90 ml of hot water");
-    await user.click(screen.getByTestId("design-with-agent"));
+    await openPart("design");
     await user.click(screen.getByTestId("start-designing"));
 
     await waitFor(() => expect(designRecipe).toHaveBeenCalled());
@@ -771,9 +859,10 @@ describe("NewRecipeDialog, the drink", () => {
     renderWithQueryClient(<NewRecipeDialog open initialBeanId={1} onOpenChange={() => {}} />);
     await screen.findByRole("option", { name: "Niche Zero" });
     await user.selectOptions(screen.getByLabelText("Grinder"), "1");
-    await user.selectOptions(await screen.findByLabelText("Drink"), "cappuccino");
+    await user.click(await screen.findByRole("button", { name: "Cappuccino" }));
+    await openOptional();
     await user.type(screen.getByLabelText("Drink notes"), "whole milk");
-    await user.click(screen.getByTestId("suggest-starting-point"));
+    await openPart("suggest");
     const ask = await screen.findByTestId("ask-for-suggestions");
     await waitFor(() => expect(ask).toBeEnabled());
     await user.click(ask);
@@ -839,16 +928,15 @@ async function pickGrinder() {
 }
 
 async function openDesign() {
-  const user = setupUser();
-  await user.click(await screen.findByTestId("design-with-agent"));
+  await openPart("design");
   return screen.findByTestId("design-step");
 }
 
 describe("NewRecipeDialog, designing it with the agent", () => {
-  it("is folded away until asked for, and mounts nothing folded", async () => {
+  it("is not mounted until its choice is picked", async () => {
     onPage({ initialBeanId: 1 });
 
-    const toggle = await screen.findByTestId("design-with-agent");
+    const toggle = await screen.findByTestId("part-design");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const region = screen.getByTestId("design-region");
     expect(toggle.getAttribute("aria-controls")).toBe(region.id);
@@ -872,7 +960,9 @@ describe("NewRecipeDialog, designing it with the agent", () => {
 
     expect(screen.getByTestId("start-designing")).toBeDisabled();
     expect(screen.getByTestId("design-needs-grinder")).toHaveTextContent("Pick a grinder above");
-    expect(screen.getByTestId("design-needs-grinder")).toHaveTextContent("pre-ground coffee");
+    expect(screen.getByTestId("design-needs-grinder")).toHaveTextContent(
+      "use Manual or Suggestions",
+    );
 
     await pickGrinder();
 
@@ -886,6 +976,7 @@ describe("NewRecipeDialog, designing it with the agent", () => {
     await openDesign();
 
     const fork = screen.getByTestId("design-fork");
+    expect(within(fork).getByLabelText("Fork from (optional)")).toHaveValue("");
     expect(fork).toHaveTextContent("the agent writes a new one from scratch");
     expect(fork).not.toHaveTextContent("library");
   });
@@ -897,15 +988,23 @@ describe("NewRecipeDialog, designing it with the agent", () => {
 
     await pickBean();
     await pickGrinder();
+    await openManual();
     await pickProfile("7");
-    // The form's recipe fields: the person's own numbers, for the agent to keep. The yield is
-    // the profile's 36 g, which is on screen and so filled in too.
+    // The recipe fields are one set of values: the person's own numbers, for the agent to keep.
+    // The yield is the profile's 36 g, which is on screen and so filled in too.
     await user.type(screen.getByLabelText("Grind"), " 22 ");
     await user.type(screen.getByLabelText("Dose (g)"), "18");
+    await user.click(screen.getByRole("button", { name: "＋ Add what you're trying (optional)" }));
     await user.type(screen.getByLabelText("What are you trying? (optional)"), "baseline");
+    // Swapping to the conversation keeps what was typed, and its fork is the profile picked.
     await openDesign();
-    expect(screen.getByTestId("design-fork")).toHaveTextContent("9 Bar Espresso");
-    await user.type(screen.getByLabelText(/What do you normally grind espresso at/), "21");
+    expect(screen.queryByTestId("new-recipe-form")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Fork from (optional)")).toHaveValue("7");
+    expect(screen.getByLabelText("Grind")).toHaveValue(" 22 ");
+    expect(screen.getByLabelText("Dose (g)")).toHaveValue("18");
+    expect(screen.getByLabelText("Target yield (g)")).toHaveValue("36");
+    await openOptional();
+    await user.type(screen.getByLabelText("Usual espresso grind on the Niche Zero"), "21");
     await user.type(
       screen.getByLabelText("What do you want from it? (optional)"),
       "more body, and try a bloom",
@@ -943,7 +1042,7 @@ describe("NewRecipeDialog, designing it with the agent", () => {
     onPage({ initialBeanId: 1 });
 
     await screen.findByRole("option", { name: /Ethiopia Guji/ });
-    await user.type(screen.getByLabelText("Name"), "Ethiopia Guji bloom trial");
+    await typeName("Ethiopia Guji bloom trial");
     await pickGrinder();
     await openDesign();
     await user.click(screen.getByTestId("start-designing"));
@@ -969,18 +1068,16 @@ describe("NewRecipeDialog, designing it with the agent", () => {
     );
   });
 
-  it("names nothing of its own: the name is the field at the top", async () => {
+  it("names nothing of its own: the name is the line at the top", async () => {
     onPage({ initialBeanId: 1 });
 
     await screen.findByRole("option", { name: /Ethiopia Guji/ });
     const step = await openDesign();
     await pickGrinder();
 
-    expect(screen.getByLabelText("Name")).toHaveValue("Ethiopia Guji (Niche Zero)");
+    expect(nameLine()).toHaveTextContent("Will be called Ethiopia Guji (Niche Zero)");
     expect(step).not.toHaveTextContent(/unless you name it|Called “/);
-    expect(step).toHaveTextContent(
-      "keeps the grind, dose and yield you filled in above — the agent works out whichever you left empty",
-    );
+    expect(step).toHaveTextContent("the agent keeps these instead of working them out");
   });
 
   it("keeps the dialog and the draft when the server refuses", async () => {

@@ -72,7 +72,7 @@ The **Chat** page (`g c`) is a conversation with an agent that asks the archive 
 | --- | --- | --- |
 | **Recipe** | **+ New here** at the end of a Recipe's group, **Discuss in chat** on the Recipe, the **Chat** link in its experiment log, or the Recipe's button in the **Chat about** bar above the shots table. The last three open it with a question already typed. | That Recipe only, at one version: its versions, predictions, outcomes, shots, spread, the knowledge base and the insights you added. |
 | **General** | **+ New here** in the **General** group. | The whole archive, read-only, across Recipes. |
-| **Design** | **New Recipe**, then **Design it with the agent** (see below). | The Recipe being designed, your profiles, the knowledge base, and how this bean went in your other Recipes. |
+| **Design** | **New Recipe**, then **Conversation** (see below). | The Recipe being designed, your profiles, the knowledge base, and how this bean went in your other Recipes. |
 
 A Recipe conversation is about one version. **+ New here** starts on the current version and stays on it, so the list reads as a history of what was argued.
 
@@ -106,19 +106,19 @@ Accept and Decline on a card tell the agent. After an Accept it sends you to a n
 
 ## A starting point for a new coffee
 
-1. Open **New Recipe** and pick the bean and the grinder.
-2. Open **Suggest a starting point instead**, folded under the form. It shows what this archive has brewed on this grinder that resembles the bean (same roast, process and origin): shots, mean rating, ratio and time. This step is free and uses no model.
+1. Open **New Recipe** and pick the bean and the grinder. Pick the drink from the badges, and enter your usual espresso grind under **Optional** if you know it.
+2. Pick **Suggestions**. It shows what this archive has brewed on this grinder that resembles the bean (same roast, process and origin): shots, mean rating, ratio and time. This step is free and uses no model.
 3. Press **Ask for suggestions**. The model gives three complete first versions: conservative, recommended and adventurous. Each has a grind, dose, yield, temperature, profile and a rationale.
 4. Take one. It creates the Recipe. When the option needs a profile of its own, or a temperature its profile does not brew at, a draft waits on the **Profiles** page. Make it active yourself. Nothing is sent to the machine until then.
 
-A grind number appears only when your usual setting or a past Recipe on the same grinder anchors it. Otherwise the grind is relative, and the card says so. Step 3 needs an LLM provider.
+A grind number appears only when your usual espresso grind (under **Optional**) or a past Recipe on the same grinder anchors it. Otherwise the grind is relative, and the card says so. Step 3 needs an LLM provider.
 
 ## Designing a Recipe with the agent
 
 Use this for a new profile rather than a first guess.
 
-1. Open **New Recipe** and fill in the name, bean and grinder. The grinder is required. Pick a profile to fork if you want one. Any grind, dose or yield you fill in is kept as your decision.
-2. Open **Design it with the agent**, folded under the form. Enter your usual grind on that grinder and what you want from the coffee.
+1. Open **New Recipe** and pick the bean and the grinder. The grinder is required. Pick the drink from the badges, and enter your usual espresso grind under **Optional** if you know it.
+2. Pick **Conversation**. Pick a profile to fork if you want one, fill in any grind, dose or yield you have already decided (the agent keeps them), and say what you want from the coffee.
 3. Press **Start designing**. It opens version 1's conversation with your wishes as the first message.
 4. Answer the agent's questions. It proposes the whole first version as one card: a profile of its own, the grind, the dose and the yield.
 5. **Accept** the card, in the conversation or on the Recipe page. It becomes version 1 and the design ends. The card's profile is approved and switched on. With Writes on, **Accept and sync** starts the sync that puts it on the machine. With Writes off, **Accept** leaves it for the first sync after you turn Writes on.

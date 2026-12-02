@@ -20,8 +20,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * The New Recipe dialog's suggestion section: what the archive already knows, and
- * what the model makes of it. It reads the bean and grinder picked in the form
- * above it.
+ * what the model makes of it. It reads the bean, grinder, drink and usual grind picked
+ * above it in the dialog.
  *
  * Two halves, and the split is deliberate. The similar Recipes are **free** — one
  * SQL query over Recipes already pulled on this grinder — so they render as soon
@@ -54,28 +54,24 @@ export function StartingPointStep({
   doseHint,
   drink,
   drinkNotes,
-  onUsualGrindChange,
   runId,
   onRunStarted,
   onAccepted,
-  grindUnit,
 }: {
   beanId: number | undefined;
   grinderId: number | null;
+  /** What they normally grind espresso at, asked for under the dialog's Optional. */
   usualGrind: string;
   doseHint: string;
   /** The dialog's Drink and Drink notes: what the suggestion is for. */
   drink: Drink;
   drinkNotes: string;
-  onUsualGrindChange: (value: string) => void;
   runId: number | undefined;
   onRunStarted: (runId: number) => void;
   onAccepted: (choice: StartingPointChoice) => void;
-  /** The chosen grinder's step unit, so the anchor field asks in its words. */
-  grindUnit: string;
 }) {
   const similar = useSimilarRecipes(beanId, { grinderId });
-  // The same query the form above already holds, so the card can say what a
+  // The same query the dialog's profile pickers hold, so the card can say what a
   // profile brews at. Cached under one key: opening this section costs nothing.
   const profiles = useProfileVersions({ limit: 200 });
   const create = useCreateStartingPoint();
@@ -91,34 +87,10 @@ export function StartingPointStep({
     <div className="space-y-3" data-testid="starting-point-step">
       {ready ? null : (
         <p className="text-muted-foreground text-xs">
-          Pick a bean in the form above first — a suggestion with nothing to anchor it could only be
-          given in general terms.
+          Pick a bean above first — a suggestion with nothing to anchor it could only be given in
+          general terms.
         </p>
       )}
-
-      <div>
-        <label
-          htmlFor="starting-point-usual-grind"
-          className="mb-1 block text-muted-foreground text-xs"
-        >
-          What do you normally grind espresso at? In {grindUnit}.
-        </label>
-        <input
-          id="starting-point-usual-grind"
-          className={cn(
-            "h-8 w-full rounded-md border border-input bg-background px-2 text-sm",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          )}
-          value={usualGrind}
-          placeholder="22"
-          onChange={(event) => onUsualGrindChange(event.target.value)}
-        />
-        <p className="mt-1 text-muted-foreground text-xs">
-          Optional, and the single most useful thing you can say here: without it — or a past Recipe
-          on this same grinder — nothing can put a number on your dial, and the advice comes back as
-          "a little finer" instead.
-        </p>
-      </div>
 
       <SimilarRecipes
         pending={similar.isPending && ready}

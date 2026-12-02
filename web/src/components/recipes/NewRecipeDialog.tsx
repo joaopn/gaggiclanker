@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { MessageSquare } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
   Drink,
@@ -9,7 +9,7 @@ import type {
   TakenProfileChoice,
 } from "@/api/types";
 import { DuplicateProfileDialog } from "@/components/drafts/DuplicateProfileDialog";
-import { DrinkFields } from "@/components/recipes/DrinkFields";
+import { drinkColours } from "@/components/recipes/DrinkBadge";
 import { StartingPointStep } from "@/components/recipes/StartingPointStep";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,45 +23,41 @@ import { useProfileVersion, useProfileVersions } from "@/hooks/useArchive";
 import { useBeans, useGrinders, useVocabulary } from "@/hooks/useCatalog";
 import { useSendChatMessage } from "@/hooks/useChat";
 import { useCreateRecipe, useProfileChoices, useStartDesign } from "@/hooks/useRecipes";
-import { DEFAULT_DRINK } from "@/lib/drinks";
+import { DEFAULT_DRINK, DRINK_NOTES_MAX, drinkLabel } from "@/lib/drinks";
 import { attempt } from "@/lib/mutations";
-import { beanLabel, beanScaleLabels, stepUnitLabel } from "@/lib/recipes";
+import { beanLabel, beanScaleLabels } from "@/lib/recipes";
 import { cn } from "@/lib/utils";
 
 /**
- * Starting a Recipe: one form, every manual option on one screen, in the order the
- * question is answered — what to call it, which bean through which grinder, on
- * which profile, at what recipe, and what you are trying to find out.
+ * Starting a Recipe in one compact window.
  *
- * **The name is the box's first field and starts empty.** It fills itself with
- * "<bean> (<grinder>)" once both are picked (the server's own default, so
- * every path names a Recipe the same way) and follows later picks until somebody
- * types in it. It is one field for every path in the box: the form and the
- * design both send what it holds.
+ * **The top is shared by all three ways of starting.** Which bean, through which
+ * grinder, what it will be called and which drink are the same questions whether the
+ * Recipe is worked out in a conversation, taken from a suggestion or written by hand,
+ * so they are asked once, above the choice, and every path reads the same draft. The
+ * usual espresso grind sits there too (under Optional, folded): the suggestion and the
+ * conversation both turn it into a number on the person's dial, and neither needs it
+ * to start.
  *
- * One screen rather than steps because there are nine fields and only one of
- * them is required. A step list made the bean, the only gate, look like one of
- * five hurdles, and walking four screens to type a dose was the slow part of
- * starting a Recipe.
+ * **The name is a line, not a field.** It reads "Will be called <name>" and shows what
+ * will be sent: "<bean> (<grinder>)" once both are picked (the server's own default, so
+ * every path names a Recipe the same way), following later picks until somebody types
+ * in it, and the bean alone when there is no grinder. Rename turns the line into the
+ * field; a typed name is never replaced.
  *
- * The intent is optional here and only here: version 1 of a Recipe is a baseline,
- * not a change to anything. Every version after it is asked for one.
+ * **Three ways to start, one open at a time.** Conversation (work out version 1 with
+ * the agent), Suggestions (three first versions from the archive) and Manual (pick the
+ * profile and the numbers). Each choice is a disclosure over an always-rendered region;
+ * only the open part's contents are mounted, so a closed Suggestions runs no query and
+ * cannot start a paid call. Everything typed lives in the one `draft`, so it survives
+ * swapping parts, and the grind, dose and yield are one set of values that the
+ * conversation keeps as decided and the manual path records. The suggestion run that was
+ * asked for is held here, not in the part, so folding and reopening shows the options
+ * again instead of an empty part and a second paid call.
  *
- * **The suggestion is a secondary path inside the same box**, collapsed until
- * asked for. It reads the bean and grinder already picked in the form and adds
- * the one thing only the person knows — what they normally grind at — so
- * opening it costs no retyping, and closing it again costs nothing either.
- * It is self-contained (`SuggestStartingPoint` below plus `StartingPointStep`)
- * so the form stands on its own without it.
- *
- * **Designing it with the agent is the third path**, folded the same way. It
- * reads the same name, bean, grinder and profile — the profile as the one to
- * fork from — and adds only what the form lacks: the usual grind and what the
- * person wants from the coffee. It creates a Recipe with no recipe yet and goes
- * to that Recipe's own conversation, where the recipe is worked out. Whichever of
- * the form's grind, dose and yield is filled in goes too, as a number the agent
- * keeps rather than works out: the person already decided it. The intent is
- * not sent; the design's goal is that path's own question.
+ * **Only Manual is a `<form>`.** Enter in the shared fields, or in another part, must
+ * never start a Recipe by hand. The intent is asked for there only: version 1 is a
+ * baseline, not a change to anything, and the conversation's own question is its goal.
  */
 
 const FIELD = cn(
@@ -304,17 +300,17 @@ export function ProfileTemperature({ version }: { version: ProfileVersionSummary
   );
 }
 
-/** How to change a temperature, given what the picked profile says about it. */
-export function temperatureNote(version: ProfileVersionSummary | undefined): string {
-  const change =
-    "Changing it means changing the profile: edit it on the machine and pick the new version " +
-    "here, or draft one on the Profiles page.";
-  if (!version) return `The brew temperature comes from the profile. ${change}`;
+/** The one line under the recipe numbers about the temperature, given the picked profile. */
+export function temperatureLine(version: ProfileVersionSummary | undefined): string {
+  if (!version) return "The temperature is the profile's.";
   if (!version.temperature_c) {
-    return `${version.profile_name} states no brew temperature, so there is none to record. ${change}`;
+    return `${version.profile_name} states no brew temperature, so none is recorded.`;
   }
-  return `The machine brews at the temperature ${version.profile_name} states. ${change}`;
+  return `Brews at ${version.temperature_c} °C: the temperature is the profile's.`;
 }
+
+/** Which way of starting is open below the choice, if any. */
+type Part = "design" | "suggest" | "manual";
 
 export function NewRecipeDialog({
   open,
@@ -347,8 +343,10 @@ export function NewRecipeDialog({
   const send = useSendChatMessage();
   const navigate = useNavigate();
   const [draft, setDraft] = useState<Draft>(EMPTY);
-  const [suggestOpen, setSuggestOpen] = useState(false);
-  const [designOpen, setDesignOpen] = useState(false);
+  const [part, setPart] = useState<Part | null>(null);
+  const [optionalOpen, setOptionalOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [intentOpen, setIntentOpen] = useState(false);
   // A profile that has a Recipe, picked to duplicate: Duplicate Profile opens on its active version
   // once that version's document is read. The draft's own pick is left as it was until the
   // duplicate is saved, so Cancel leaves the picker where it was.
@@ -365,8 +363,8 @@ export function NewRecipeDialog({
     setSavedPick(null);
   }, [savedPick, versions.data]);
   // The starting-point run this dialog is following, if any. Held here rather
-  // than inside the suggestion section so folding it and opening it again
-  // shows the options again instead of an empty form and a second paid call.
+  // than inside the suggestion part so folding it and opening it again
+  // shows the options again instead of an empty part and a second paid call.
   const [runId, setRunId] = useState<number | undefined>(undefined);
 
   // A bag handed in by the Beans page shortcut. An effect rather than a
@@ -391,7 +389,38 @@ export function NewRecipeDialog({
     dose: useId(),
     yield: useId(),
     intent: useId(),
+    notes: useId(),
+    usual: useId(),
+    goal: useId(),
+    optionalRegion: useId(),
+    designRegion: useId(),
+    suggestRegion: useId(),
+    manualRegion: useId(),
   };
+
+  // Focus follows the control that replaced the one clicked, which would otherwise take focus
+  // with it. A callback ref that never changes runs only when the element mounts, so a part
+  // that is folded and opened again does not steal focus.
+  const focusName = useCallback((element: HTMLInputElement | null) => element?.focus(), []);
+  const focusIntentOnMount = useRef(false);
+  const focusIntent = useCallback((element: HTMLInputElement | null) => {
+    if (element && focusIntentOnMount.current) {
+      focusIntentOnMount.current = false;
+      element.focus();
+    }
+  }, []);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const focusRenameAgain = useRef(false);
+  useEffect(() => {
+    if (renaming || !focusRenameAgain.current) return;
+    focusRenameAgain.current = false;
+    renameButton.current?.focus();
+  }, [renaming]);
+  // An opened part may sit below the fold of a small window; bring it into view. Absent in jsdom.
+  const partsEnd = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (part) partsEnd.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [part]);
 
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -419,8 +448,10 @@ export function NewRecipeDialog({
 
   function reset() {
     setDraft(EMPTY);
-    setSuggestOpen(false);
-    setDesignOpen(false);
+    setPart(null);
+    setOptionalOpen(false);
+    setRenaming(false);
+    setIntentOpen(false);
     setRunId(undefined);
     setDuplicating(null);
     setSavedPick(null);
@@ -446,11 +477,14 @@ export function NewRecipeDialog({
     navigate(`/chat?thread=${created.thread_id}`);
   }
 
+  function togglePart(next: Part) {
+    setPart((current) => (current === next ? null : next));
+  }
+
   const chosenBean = beans.data?.items.find((bean) => String(bean.id) === draft.beanId);
   const chosenGrinder = grinders.data?.items.find(
     (grinder) => String(grinder.id) === draft.grinderId,
   );
-  const grindUnit = stepUnitLabel(vocab.data?.step_units, chosenGrinder?.step_unit ?? "clicks");
   // What the form sends when the field was emptied by hand: the server's own
   // rule, which is the bean alone for pre-ground coffee with no grinder.
   const name =
@@ -463,6 +497,52 @@ export function NewRecipeDialog({
   const chosenProfile = versions.data?.items.find(
     (item) => String(item.id) === draft.profileVersionId,
   );
+  // Until the vocabulary arrives the line holds the one drink it was handed, so it never shows
+  // no badge at all or a picked drink with nothing to press.
+  const drinks = vocab.data?.drinks ?? [{ value: draft.drink, label: "", covers: "" }];
+  const filledOptional = [
+    draft.drinkNotes.trim(),
+    draft.usualGrind.trim() ? `usual grind ${draft.usualGrind.trim()}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  /** The profile picker both the conversation (as the one to fork) and Manual show. */
+  function profilePicker(label: string, firstOption: string) {
+    return (
+      <Labelled id={ids.profile} label={label}>
+        <select
+          id={ids.profile}
+          className={FIELD}
+          value={draft.profileVersionId}
+          onChange={(event) => {
+            const value = event.target.value;
+            const taken = (choices.data?.taken ?? []).find(
+              (choice) => takenValue(choice) === value,
+            );
+            if (taken) setDuplicating(taken);
+            else pickProfile(value);
+          }}
+        >
+          <option value="">{firstOption}</option>
+          {(choices.data?.items ?? []).map((choice) => (
+            <option key={choice.profile_version_id} value={String(choice.profile_version_id)}>
+              {choice.label}
+            </option>
+          ))}
+          {(choices.data?.taken ?? []).length > 0 ? (
+            <optgroup label="Has a Recipe: picking one duplicates it" data-testid="taken-profiles">
+              {(choices.data?.taken ?? []).map((choice) => (
+                <option key={takenValue(choice)} value={takenValue(choice)}>
+                  {choice.label} ({choice.recipe_name})
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+        </select>
+      </Labelled>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -472,44 +552,16 @@ export function NewRecipeDialog({
       >
         <DialogHeader>
           <DialogTitle>Start a Recipe</DialogTitle>
-          <DialogDescription>
-            A Recipe is one bean, through one grinder, with a profile of its own. Every change you
-            make to it from here on becomes a version, so the archive can tell you what the change
-            did.
+          <DialogDescription className="sr-only">
+            Pick a bean and a grinder, then choose how to start the Recipe.
           </DialogDescription>
         </DialogHeader>
 
-        <form
-          className="space-y-3"
-          data-testid="new-recipe-form"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (!draft.beanId || !draft.profileVersionId || create.isPending) return;
-            const row = await attempt(() => create.mutateAsync(toCreateBody({ ...draft, name })));
-            // The dialog stays open and keeps the draft when the server refuses
-            // — a stale bean id in the picker is the usual cause, and retyping
-            // the whole form to fix it would be absurd.
-            if (!row) return;
-            reset();
-            onOpenChange(false);
-            onCreated?.(row.id);
-          }}
-        >
-          <Labelled id={ids.name} label="Name">
-            <input
-              id={ids.name}
-              className={FIELD}
-              maxLength={200}
-              value={draft.name}
-              placeholder="Autofilled when bean and grinder are selected"
-              onChange={(event) => set("name", event.target.value)}
-            />
-          </Labelled>
+        <div className="space-y-3" data-testid="new-recipe-top">
           <div className="grid gap-3 sm:grid-cols-2">
             <Labelled id={ids.bean} label="Bean">
               <select
                 id={ids.bean}
-                required
                 className={FIELD}
                 value={draft.beanId}
                 onChange={(event) => pick("beanId", event.target.value)}
@@ -556,359 +608,542 @@ export function NewRecipeDialog({
             </p>
           )}
 
-          <Labelled id={ids.profile} label="Profile">
-            <select
-              id={ids.profile}
-              className={FIELD}
-              value={draft.profileVersionId}
-              onChange={(event) => {
-                const value = event.target.value;
-                const taken = (choices.data?.taken ?? []).find(
-                  (choice) => takenValue(choice) === value,
+          {renaming ? (
+            <div className="flex gap-2" data-testid="new-recipe-name-edit">
+              <input
+                ref={focusName}
+                id={ids.name}
+                aria-label="Name"
+                className={FIELD}
+                maxLength={200}
+                value={draft.name}
+                placeholder="Autofilled when bean and grinder are selected"
+                onChange={(event) => set("name", event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter finishes the rename; it never submits anything.
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  focusRenameAgain.current = true;
+                  setRenaming(false);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  focusRenameAgain.current = true;
+                  setRenaming(false);
+                }}
+              >
+                Done
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2" data-testid="new-recipe-name-line">
+              <span className="text-sm">
+                {name ? (
+                  <>
+                    Will be called <b className="[overflow-wrap:anywhere]">{name}</b>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">
+                    Named after the bean and grinder once you pick them.
+                  </span>
+                )}
+              </span>
+              <Button
+                ref={renameButton}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => setRenaming(true)}
+              >
+                Rename
+              </Button>
+            </div>
+          )}
+
+          <fieldset className="min-w-0" data-testid="drink-badges">
+            <legend className="sr-only">Drink</legend>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-muted-foreground text-xs" aria-hidden="true">
+                Drink
+              </span>
+              {drinks.map((option) => {
+                const picked = draft.drink === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={picked}
+                    title={option.covers}
+                    data-drink={option.value}
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      picked
+                        ? "font-semibold"
+                        : "border-input bg-transparent text-muted-foreground hover:border-foreground hover:text-foreground",
+                    )}
+                    style={picked ? drinkColours(option.value) : undefined}
+                    onClick={() => set("drink", option.value as Drink)}
+                  >
+                    {drinkLabel(vocab.data?.drinks, option.value)}
+                  </button>
                 );
-                if (taken) setDuplicating(taken);
-                else pickProfile(value);
-              }}
+              })}
+            </div>
+          </fieldset>
+
+          <div>
+            <button
+              type="button"
+              className="text-left text-sm [overflow-wrap:anywhere]"
+              aria-expanded={optionalOpen}
+              aria-controls={ids.optionalRegion}
+              data-testid="optional-toggle"
+              onClick={() => setOptionalOpen((current) => !current)}
             >
-              <option value="">Pick a profile</option>
-              {(choices.data?.items ?? []).map((choice) => (
-                <option key={choice.profile_version_id} value={String(choice.profile_version_id)}>
-                  {choice.label}
-                </option>
-              ))}
-              {(choices.data?.taken ?? []).length > 0 ? (
-                <optgroup
-                  label="Has a Recipe: picking one duplicates it"
-                  data-testid="taken-profiles"
-                >
-                  {(choices.data?.taken ?? []).map((choice) => (
-                    <option key={takenValue(choice)} value={takenValue(choice)}>
-                      {choice.label} ({choice.recipe_name})
-                    </option>
-                  ))}
-                </optgroup>
+              <span aria-hidden="true">{optionalOpen ? "▾" : "▸"}</span> Optional: drink notes, your
+              usual espresso grind
+              {!optionalOpen && filledOptional ? (
+                <span className="text-muted-foreground"> · {filledOptional}</span>
               ) : null}
-            </select>
-          </Labelled>
-          <p className="text-muted-foreground text-xs" data-testid="new-recipe-profile-help">
-            A profile has one Recipe, and shots pulled with it join that Recipe on their own.
-            Picking a profile that already has a Recipe duplicates it under a new name.
-          </p>
-          {duplicating && duplicateSource.isError ? (
-            <p
-              className="text-destructive text-xs"
-              role="alert"
-              data-testid="duplicate-source-error"
+            </button>
+            {/* Always in the document so `aria-controls` resolves; `hidden` wins over the grid
+                class because Tailwind's preflight makes `[hidden]` `display: none !important`. */}
+            <div
+              id={ids.optionalRegion}
+              className="mt-2 grid gap-3 sm:grid-cols-2"
+              hidden={!optionalOpen}
+              data-testid="optional-region"
             >
-              {duplicating.label} could not be read. Pick it again to retry.
-            </p>
-          ) : null}
-          {duplicating && duplicateSource.data ? (
-            <DuplicateProfileDialog
-              open
-              onOpenChange={(next) => {
-                if (!next) setDuplicating(null);
-              }}
-              baseVersionId={duplicating.profile_version_id}
-              label={duplicating.label}
-              document={duplicateSource.data.profile as Record<string, unknown>}
-              onSaved={(row) => {
-                const id = String(row.current_version_id);
-                setDraft((current) => ({ ...current, profileVersionId: id }));
-                setSavedPick(id);
-              }}
-            />
-          ) : null}
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Labelled id={ids.grind} label="Grind">
-              <input
-                id={ids.grind}
-                className={FIELD}
-                value={draft.grindSetting}
-                placeholder="22"
-                onChange={(event) => set("grindSetting", event.target.value)}
-              />
-            </Labelled>
-            <Labelled id={ids.dose} label="Dose (g)">
-              <input
-                id={ids.dose}
-                className={FIELD}
-                inputMode="decimal"
-                value={draft.doseG}
-                onChange={(event) => set("doseG", event.target.value)}
-              />
-            </Labelled>
-            <Labelled id={ids.yield} label="Target yield (g)">
-              <input
-                id={ids.yield}
-                className={FIELD}
-                inputMode="decimal"
-                value={draft.targetYieldG}
-                onChange={(event) => set("targetYieldG", event.target.value)}
-              />
-            </Labelled>
-            <ProfileTemperature version={chosenProfile} />
+              <Labelled id={ids.notes} label="Drink notes">
+                <input
+                  id={ids.notes}
+                  className={FIELD}
+                  maxLength={DRINK_NOTES_MAX}
+                  value={draft.drinkNotes}
+                  placeholder="oat milk (Oatly Barista), ~150 ml; 1 pump vanilla"
+                  onChange={(event) => set("drinkNotes", event.target.value)}
+                />
+              </Labelled>
+              <Labelled
+                id={ids.usual}
+                label={`Usual espresso grind${chosenGrinder ? ` on the ${chosenGrinder.name}` : ""}`}
+              >
+                <input
+                  id={ids.usual}
+                  className={FIELD}
+                  value={draft.usualGrind}
+                  placeholder="22"
+                  onChange={(event) => set("usualGrind", event.target.value)}
+                />
+              </Labelled>
+              <p className="text-muted-foreground text-xs sm:col-span-2">
+                The usual grind lets the AI give a number on your dial instead of "a little finer".
+              </p>
+            </div>
           </div>
-          <p className="text-muted-foreground text-xs" data-testid="temperature-from-profile">
-            {temperatureNote(chosenProfile)}
-          </p>
-          {fromProfile ? (
-            <p className="text-muted-foreground text-xs" data-testid="recipe-from-profile">
-              {fromProfile} Change it and it stays yours.
-            </p>
-          ) : null}
+        </div>
 
-          {/* The drink is the Recipe's, not the form's: the suggestion and the design below read
-              the same two fields, so they sit in the form and are not asked for again. */}
-          <DrinkFields
-            drink={draft.drink}
-            onDrinkChange={(value) => set("drink", value as Drink)}
-            notes={draft.drinkNotes}
-            onNotesChange={(value) => set("drinkNotes", value)}
+        <fieldset className="min-w-0 space-y-2 border-t pt-3" data-testid="new-recipe-choices">
+          <legend className="float-left mb-2 w-full font-medium text-sm">
+            How do you want to start?
+          </legend>
+          <div className="grid clear-both gap-2 sm:grid-cols-3">
+            <PartChoice
+              open={part === "design"}
+              regionId={ids.designRegion}
+              testId="part-design"
+              ai
+              title="Conversation"
+              text="Work out version 1 with the agent. Nothing exists until you accept its card."
+              onClick={() => togglePart("design")}
+            />
+            <PartChoice
+              open={part === "suggest"}
+              regionId={ids.suggestRegion}
+              testId="part-suggest"
+              ai
+              title="Suggestions"
+              text="Three first versions from your archive. Take one and the Recipe exists."
+              onClick={() => togglePart("suggest")}
+            />
+            <PartChoice
+              open={part === "manual"}
+              regionId={ids.manualRegion}
+              testId="part-manual"
+              ai={false}
+              title="Manual"
+              text="You pick the profile and the numbers."
+              onClick={() => togglePart("manual")}
+            />
+          </div>
+
+          <div ref={partsEnd}>
+            {/* Each region is always in the document so `aria-controls` names an element that
+                exists; only the open part's contents mount, so a closed Suggestions runs no
+                query and cannot start a paid call. */}
+            <div
+              id={ids.designRegion}
+              className="mt-2"
+              hidden={part !== "design"}
+              data-testid="design-region"
+            >
+              {part === "design" ? (
+                <DesignWithAgent
+                  ids={ids}
+                  grinderChosen={Boolean(draft.grinderId)}
+                  beanChosen={Boolean(draft.beanId)}
+                  picker={profilePicker("Fork from (optional)", NO_FORK)}
+                  draft={draft}
+                  set={set}
+                  pending={design.isPending || send.isPending}
+                  onStart={() => void startDesign()}
+                />
+              ) : null}
+            </div>
+            <div
+              id={ids.suggestRegion}
+              className="mt-2"
+              hidden={part !== "suggest"}
+              data-testid="suggest-region"
+            >
+              {part === "suggest" ? (
+                <StartingPointStep
+                  beanId={draft.beanId ? Number(draft.beanId) : undefined}
+                  grinderId={draft.grinderId ? Number(draft.grinderId) : null}
+                  usualGrind={draft.usualGrind}
+                  doseHint={draft.doseG}
+                  drink={draft.drink}
+                  drinkNotes={draft.drinkNotes}
+                  runId={runId}
+                  onRunStarted={setRunId}
+                  onAccepted={(choice) => {
+                    // Accepting created the Recipe already — this dialog's job is over.
+                    reset();
+                    onOpenChange(false);
+                    // One destination, not two. Both callbacks navigate, and a draft
+                    // waiting for approval is the more urgent of the two places to be:
+                    // the Recipe is fine to look at later, the profile is not on the
+                    // machine until somebody approves it.
+                    if (choice.draftId !== null && onDraftCreated) {
+                      onDraftCreated(choice.draftId);
+                      return;
+                    }
+                    onCreated?.(choice.recipeId);
+                  }}
+                />
+              ) : null}
+            </div>
+            <div
+              id={ids.manualRegion}
+              className="mt-2"
+              hidden={part !== "manual"}
+              data-testid="manual-region"
+            >
+              {part === "manual" ? (
+                <form
+                  className="space-y-3 rounded-lg border p-3"
+                  data-testid="new-recipe-form"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    if (!draft.beanId || !draft.profileVersionId || create.isPending) return;
+                    const row = await attempt(() =>
+                      create.mutateAsync(toCreateBody({ ...draft, name })),
+                    );
+                    // The dialog stays open and keeps the draft when the server refuses
+                    // — a stale bean id in the picker is the usual cause, and retyping
+                    // the whole form to fix it would be absurd.
+                    if (!row) return;
+                    reset();
+                    onOpenChange(false);
+                    onCreated?.(row.id);
+                  }}
+                >
+                  {profilePicker("Profile", "Pick a profile")}
+                  <p
+                    className="text-muted-foreground text-xs"
+                    data-testid="new-recipe-profile-help"
+                  >
+                    A profile has one Recipe, and shots pulled with it join that Recipe on their
+                    own. Picking a profile that already has a Recipe duplicates it under a new name.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <Labelled id={ids.grind} label="Grind">
+                      <input
+                        id={ids.grind}
+                        className={FIELD}
+                        value={draft.grindSetting}
+                        placeholder="22"
+                        onChange={(event) => set("grindSetting", event.target.value)}
+                      />
+                    </Labelled>
+                    <Labelled id={ids.dose} label="Dose (g)">
+                      <input
+                        id={ids.dose}
+                        className={FIELD}
+                        inputMode="decimal"
+                        value={draft.doseG}
+                        onChange={(event) => set("doseG", event.target.value)}
+                      />
+                    </Labelled>
+                    <Labelled id={ids.yield} label="Target yield (g)">
+                      <input
+                        id={ids.yield}
+                        className={FIELD}
+                        inputMode="decimal"
+                        value={draft.targetYieldG}
+                        onChange={(event) => set("targetYieldG", event.target.value)}
+                      />
+                    </Labelled>
+                    <ProfileTemperature version={chosenProfile} />
+                  </div>
+                  <p
+                    className="text-muted-foreground text-xs"
+                    data-testid="temperature-from-profile"
+                  >
+                    {temperatureLine(chosenProfile)}
+                  </p>
+                  {fromProfile ? (
+                    <p className="text-muted-foreground text-xs" data-testid="recipe-from-profile">
+                      {fromProfile} Change it and it stays yours.
+                    </p>
+                  ) : null}
+                  {intentOpen ? (
+                    <Labelled id={ids.intent} label="What are you trying? (optional)">
+                      <input
+                        ref={focusIntent}
+                        id={ids.intent}
+                        className={FIELD}
+                        value={draft.intent}
+                        placeholder="starting point from the roaster's card"
+                        onChange={(event) => set("intent", event.target.value)}
+                      />
+                    </Labelled>
+                  ) : (
+                    <p>
+                      <button
+                        type="button"
+                        className="text-primary text-xs underline"
+                        data-testid="add-intent"
+                        onClick={() => {
+                          focusIntentOnMount.current = true;
+                          setIntentOpen(true);
+                        }}
+                      >
+                        ＋ Add what you're trying (optional)
+                      </button>
+                    </p>
+                  )}
+                  <div className="flex justify-end">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={create.isPending || !draft.beanId || !draft.profileVersionId}
+                    >
+                      {create.isPending ? "Starting…" : "Start the Recipe"}
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          </div>
+        </fieldset>
+
+        {duplicating && duplicateSource.isError ? (
+          <p className="text-destructive text-xs" role="alert" data-testid="duplicate-source-error">
+            {duplicating.label} could not be read. Pick it again to retry.
+          </p>
+        ) : null}
+        {duplicating && duplicateSource.data ? (
+          <DuplicateProfileDialog
+            open
+            onOpenChange={(next) => {
+              if (!next) setDuplicating(null);
+            }}
+            baseVersionId={duplicating.profile_version_id}
+            label={duplicating.label}
+            document={duplicateSource.data.profile as Record<string, unknown>}
+            onSaved={(row) => {
+              const id = String(row.current_version_id);
+              setDraft((current) => ({ ...current, profileVersionId: id }));
+              setSavedPick(id);
+            }}
           />
-
-          <Labelled id={ids.intent} label="What are you trying? (optional)">
-            <input
-              id={ids.intent}
-              className={FIELD}
-              value={draft.intent}
-              placeholder="starting point from the roaster's card"
-              onChange={(event) => set("intent", event.target.value)}
-            />
-          </Labelled>
-
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              size="sm"
-              disabled={create.isPending || !draft.beanId || !draft.profileVersionId}
-            >
-              {create.isPending ? "Starting…" : "Start the Recipe"}
-            </Button>
-          </div>
-        </form>
-
-        <SuggestStartingPoint
-          open={suggestOpen}
-          onOpenChange={setSuggestOpen}
-          beanId={draft.beanId ? Number(draft.beanId) : undefined}
-          grinderId={draft.grinderId ? Number(draft.grinderId) : null}
-          grindUnit={grindUnit}
-          usualGrind={draft.usualGrind}
-          doseHint={draft.doseG}
-          drink={draft.drink}
-          drinkNotes={draft.drinkNotes}
-          onUsualGrindChange={(value) => set("usualGrind", value)}
-          runId={runId}
-          onRunStarted={setRunId}
-          onAccepted={(choice) => {
-            // Accepting created the Recipe already — this dialog's job is over.
-            reset();
-            onOpenChange(false);
-            // One destination, not two. Both callbacks navigate, and a draft
-            // waiting for approval is the more urgent of the two places to be:
-            // the Recipe is fine to look at later, the profile is not on the
-            // machine until somebody approves it.
-            if (choice.draftId !== null && onDraftCreated) {
-              onDraftCreated(choice.draftId);
-              return;
-            }
-            onCreated?.(choice.recipeId);
-          }}
-        />
-
-        <DesignWithAgent
-          open={designOpen}
-          onOpenChange={setDesignOpen}
-          beanChosen={Boolean(draft.beanId)}
-          grinderChosen={Boolean(draft.grinderId)}
-          forkLabel={chosenProfile?.profile_name ?? null}
-          grindUnit={grindUnit}
-          usualGrind={draft.usualGrind}
-          onUsualGrindChange={(value) => set("usualGrind", value)}
-          goal={draft.goal}
-          onGoalChange={(value) => set("goal", value)}
-          pending={design.isPending || send.isPending}
-          onStart={() => void startDesign()}
-        />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
 }
 
+/** What the fork picker's empty choice says: the agent has nothing to start from. */
+const NO_FORK = "No profile: the agent writes a new one from scratch";
+
 /**
- * The AI starting point, folded under the form.
+ * One of the three ways to start, as a disclosure.
  *
- * Outside the `<form>` on purpose: its buttons are not the form's submit, and
- * pressing Enter in its usual-grind field must not start a Recipe by hand. A plain
- * disclosure rather than a radix collapsible or popover, so a test can open it
- * without paying for an overlay.
+ * The "AI" badge sits at the top of the two that call a model, and a spacer of the same height
+ * keeps the three titles on one line where they sit side by side.
  */
-function SuggestStartingPoint({
+function PartChoice({
   open,
-  onOpenChange,
-  ...step
-}: { open: boolean; onOpenChange: (open: boolean) => void } & React.ComponentProps<
-  typeof StartingPointStep
->) {
-  const regionId = useId();
-  const Chevron = open ? ChevronDown : ChevronRight;
+  regionId,
+  testId,
+  ai,
+  title,
+  text,
+  onClick,
+}: {
+  open: boolean;
+  regionId: string;
+  testId: string;
+  ai: boolean;
+  title: string;
+  text: string;
+  onClick: () => void;
+}) {
   return (
-    <div className="border-t pt-3">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="-ml-2 gap-1"
-        aria-expanded={open}
-        aria-controls={regionId}
-        data-testid="suggest-starting-point"
-        onClick={() => onOpenChange(!open)}
-      >
-        <Chevron className="size-3.5" aria-hidden="true" />
-        Suggest a starting point instead
-      </Button>
-      {/* The region is always in the document so `aria-controls` names an
-          element that exists; only its contents mount when open, so a folded
-          section runs no query and cannot start a paid call. */}
-      <div id={regionId} className="mt-2" hidden={!open} data-testid="suggest-region">
-        {open ? <StartingPointStep {...step} /> : null}
-      </div>
-    </div>
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={regionId}
+      data-testid={testId}
+      className={cn(
+        "relative grid content-start gap-1 rounded-lg border bg-background p-2.5 text-left hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        open ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border",
+      )}
+      onClick={onClick}
+    >
+      {ai ? (
+        <span className="w-fit rounded-full bg-primary px-1.5 py-[3px] font-bold text-[10px] text-primary-foreground uppercase leading-none tracking-wider">
+          AI
+        </span>
+      ) : (
+        <span className="hidden h-4 sm:block" aria-hidden="true" />
+      )}
+      <span className="pr-4 font-semibold text-sm">{title}</span>
+      <span className="absolute top-2.5 right-3 text-muted-foreground" aria-hidden="true">
+        {open ? "▾" : "▸"}
+      </span>
+      <span className="text-muted-foreground text-xs">{text}</span>
+    </button>
   );
 }
 
 /**
- * Design it with the agent, folded under the form beside the suggestion.
+ * The conversation part: design it with the agent.
  *
- * Outside the `<form>` for the same reason the suggestion is: Enter in its
- * fields must not start a Recipe by hand. Folded, it mounts nothing.
+ * Opens the Recipe's own conversation, where version 1 is worked out. It reads the shared top
+ * (name, bean, grinder, drink, usual grind) and adds what only it asks: the profile to fork, the
+ * numbers already decided and what the person wants from the coffee. The grind, dose and yield are
+ * the draft's own, the same values Manual records, so what is typed in one shows in the other.
  *
- * **The grinder is required here** and nowhere else in the dialog. A grind is
- * only ever a number on one grinder's dial, and the design is where the number
- * gets worked out; pre-ground coffee has the form and the suggestion, and the
- * section says so rather than leaving a disabled button to explain itself.
+ * **The grinder is required here** and nowhere else in the dialog. A grind is only ever a number on
+ * one grinder's dial, and the design is where the number gets worked out; pre-ground coffee has
+ * Manual and Suggestions, and the part says so rather than leaving a disabled button to explain
+ * itself.
  */
 function DesignWithAgent({
-  open,
-  onOpenChange,
+  ids,
   beanChosen,
   grinderChosen,
-  forkLabel,
-  grindUnit,
-  usualGrind,
-  onUsualGrindChange,
-  goal,
-  onGoalChange,
+  picker,
+  draft,
+  set,
   pending,
   onStart,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  ids: { grind: string; dose: string; yield: string; goal: string };
   beanChosen: boolean;
   grinderChosen: boolean;
-  /** The profile picked above, read here as the one to fork from. */
-  forkLabel: string | null;
-  grindUnit: string;
-  usualGrind: string;
-  onUsualGrindChange: (value: string) => void;
-  goal: string;
-  onGoalChange: (value: string) => void;
+  /** The profile picker, read here as the one to fork from. */
+  picker: React.ReactNode;
+  draft: Draft;
+  set: <K extends keyof Draft>(key: K, value: Draft[K]) => void;
   pending: boolean;
   onStart: () => void;
 }) {
-  const regionId = useId();
-  const grindId = useId();
-  const goalId = useId();
-  const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <div className="border-t pt-3">
+    <div className="space-y-3 rounded-lg border p-3" data-testid="design-step">
+      <p className="text-muted-foreground text-xs">
+        Opens this Recipe's own conversation, where the agent works out version 1 with you: it reads
+        your other Recipes on this bean, similar Recipes on this grinder and the profile you fork,
+        if any, asks what it needs, and proposes a profile of its own with the grind, dose and yield
+        as one card. Nothing exists until you accept it.
+      </p>
+      <div data-testid="design-fork">{picker}</div>
+      <fieldset className="min-w-0">
+        <legend className="mb-1 block text-muted-foreground text-xs">
+          Already decided? (optional: the agent keeps these instead of working them out)
+        </legend>
+        <div className="grid grid-cols-3 gap-3">
+          <Labelled id={ids.grind} label="Grind">
+            <input
+              id={ids.grind}
+              className={FIELD}
+              value={draft.grindSetting}
+              placeholder="22"
+              onChange={(event) => set("grindSetting", event.target.value)}
+            />
+          </Labelled>
+          <Labelled id={ids.dose} label="Dose (g)">
+            <input
+              id={ids.dose}
+              className={FIELD}
+              inputMode="decimal"
+              value={draft.doseG}
+              onChange={(event) => set("doseG", event.target.value)}
+            />
+          </Labelled>
+          <Labelled id={ids.yield} label="Target yield (g)">
+            <input
+              id={ids.yield}
+              className={FIELD}
+              inputMode="decimal"
+              value={draft.targetYieldG}
+              onChange={(event) => set("targetYieldG", event.target.value)}
+            />
+          </Labelled>
+        </div>
+      </fieldset>
+      <div>
+        <label htmlFor={ids.goal} className="mb-1 block text-muted-foreground text-xs">
+          What do you want from it? (optional)
+        </label>
+        <textarea
+          id={ids.goal}
+          rows={3}
+          maxLength={GOAL_MAX}
+          className={cn(FIELD, "h-auto py-1.5")}
+          value={draft.goal}
+          placeholder="more body than my other Recipe of this bean, and try a bloom"
+          onChange={(event) => set("goal", event.target.value)}
+        />
+        <p className="mt-1 text-muted-foreground text-xs">
+          Sent as your first message. Left empty, the conversation opens with "{DESIGN_OPENER}" and
+          the agent starts by asking.
+        </p>
+      </div>
+      {grinderChosen ? null : (
+        <p className="text-muted-foreground text-xs" data-testid="design-needs-grinder">
+          Pick a grinder above to design with the agent: a grind is only a number on one grinder's
+          dial. For pre-ground coffee, use Manual or Suggestions.
+        </p>
+      )}
       <Button
         type="button"
-        variant="ghost"
         size="sm"
-        className="-ml-2 gap-1"
-        aria-expanded={open}
-        aria-controls={regionId}
-        data-testid="design-with-agent"
-        onClick={() => onOpenChange(!open)}
+        className="w-full gap-1.5"
+        data-testid="start-designing"
+        disabled={!beanChosen || !grinderChosen || pending}
+        onClick={onStart}
       >
-        <Chevron className="size-3.5" aria-hidden="true" />
-        Design it with the agent
+        <MessageSquare className="size-3.5" aria-hidden="true" />
+        {pending ? "Starting…" : "Start designing"}
       </Button>
-      {/* Always in the document so `aria-controls` resolves; the contents
-          mount only when open. */}
-      <div id={regionId} className="mt-2" hidden={!open} data-testid="design-region">
-        {open ? (
-          <div className="space-y-3" data-testid="design-step">
-            <p className="text-muted-foreground text-xs">
-              Opens this Recipe's own conversation, where the agent works out version 1 with you: it
-              reads your other Recipes on this bean, similar Recipes on this grinder and the profile
-              you fork, if any, asks what it needs, and proposes a profile of its own with the
-              grind, dose and yield as one card. Nothing exists until you accept it. It uses the
-              name, bean and grinder above, and keeps the grind, dose and yield you filled in above
-              — the agent works out whichever you left empty. The intent above is not sent.
-            </p>
-            <p className="text-sm" data-testid="design-fork">
-              <span className="text-muted-foreground">Fork from: </span>
-              {forkLabel ?? "no profile picked above — the agent writes a new one from scratch"}
-            </p>
-            <div>
-              <label htmlFor={grindId} className="mb-1 block text-muted-foreground text-xs">
-                What do you normally grind espresso at? In {grindUnit}.
-              </label>
-              <input
-                id={grindId}
-                className={FIELD}
-                value={usualGrind}
-                placeholder="22"
-                onChange={(event) => onUsualGrindChange(event.target.value)}
-              />
-              <p className="mt-1 text-muted-foreground text-xs">
-                Optional: without it, or a past Recipe on this grinder, the agent can only say "a
-                little finer", not a number on your dial.
-              </p>
-            </div>
-            <div>
-              <label htmlFor={goalId} className="mb-1 block text-muted-foreground text-xs">
-                What do you want from it? (optional)
-              </label>
-              <textarea
-                id={goalId}
-                rows={3}
-                maxLength={GOAL_MAX}
-                className={cn(FIELD, "h-auto py-1.5")}
-                value={goal}
-                placeholder="more body than my other Recipe of this bean, and try a bloom"
-                onChange={(event) => onGoalChange(event.target.value)}
-              />
-              <p className="mt-1 text-muted-foreground text-xs">
-                Sent as your first message. Left empty, the conversation opens with "{DESIGN_OPENER}
-                " and the agent starts by asking.
-              </p>
-            </div>
-            {grinderChosen ? null : (
-              <p className="text-muted-foreground text-xs" data-testid="design-needs-grinder">
-                Pick a grinder above to design with the agent: a grind is only a number on one
-                grinder's dial. For pre-ground coffee, start the Recipe with the form or ask for a
-                suggestion.
-              </p>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              className="w-full gap-1.5"
-              data-testid="start-designing"
-              disabled={!beanChosen || !grinderChosen || pending}
-              onClick={onStart}
-            >
-              <MessageSquare className="size-3.5" aria-hidden="true" />
-              {pending ? "Starting…" : "Start designing"}
-            </Button>
-          </div>
-        ) : null}
-      </div>
     </div>
   );
 }
