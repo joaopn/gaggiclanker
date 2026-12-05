@@ -9,22 +9,32 @@ import { cn } from "@/lib/utils";
 /**
  * Whether the server will accept a recorded or changed outcome, and the sentence for when it
  * will not. Exactly the rule of `PUT .../outcome`: the version has a prediction and at least
- * one counted shot (rated, not discarded). **Clearing** is always allowed, so a version that
- * fails this still opens its panel to take a grade back.
+ * one counted shot (not discarded, quarantined or incomplete), rated or not — a version can be
+ * graded on its curves alone. **Clearing** is always allowed, so a version that fails this
+ * still opens its panel to take a grade back.
  */
 export function outcomeGate(
   hasPrediction: boolean,
-  countedNow: number,
+  counted: number,
 ): { canRecord: boolean; reason: string | undefined } {
-  const canRecord = hasPrediction && countedNow > 0;
+  const canRecord = hasPrediction && counted > 0;
   return {
     canRecord,
     reason: canRecord
       ? undefined
       : !hasPrediction
         ? "This version states no prediction, so there is nothing to grade."
-        : "No rated shot yet — a discarded one does not count. There is nothing to grade yet.",
+        : "No shot of this version counts yet — a discarded, quarantined or incomplete one does not. There is nothing to grade yet.",
   };
+}
+
+/**
+ * What a grade rests on, after "on": the count of rated, not discarded shots it was recorded on,
+ * or the curves alone when that count is 0.
+ */
+export function restsOnWords(count: number): string {
+  if (count === 0) return "the curves only, no shot rated";
+  return `${count} counted ${count === 1 ? "shot" : "shots"}`;
 }
 
 /** The label of the button that opens the panel, named for what the panel will offer. */
@@ -54,6 +64,7 @@ export function OutcomePanel({
   outcomeNote,
   canRecord,
   reason,
+  rated,
   onClose,
 }: {
   recipeId: number;
@@ -63,6 +74,8 @@ export function OutcomePanel({
   outcomeNote: string;
   canRecord: boolean;
   reason?: string;
+  /** How many counted shots are rated: none means the grade rests on the curves alone. */
+  rated: number;
   onClose: () => void;
 }) {
   const vocab = useVocabulary();
@@ -88,6 +101,11 @@ export function OutcomePanel({
     <>
       {canRecord ? (
         <>
+          {rated === 0 ? (
+            <p className="text-muted-foreground text-xs" data-testid="outcome-curves-only">
+              No shot is rated yet: this outcome will rest on the curves only.
+            </p>
+          ) : null}
           {/* A fieldset rather than a div with `role="group"`: the four buttons are one
               question, and the legend is what names it for a reader landing on the first
               of them. */}

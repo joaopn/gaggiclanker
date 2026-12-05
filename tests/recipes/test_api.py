@@ -766,12 +766,19 @@ class TestPredictionsAndOutcomes:
             f"/api/recipes/{created['id']}/versions/{first}/outcome", json={"outcome": "held"}
         )
         assert response.status_code == 409
-        assert error(response)["code"] == "NOTHING_TO_GRADE"
-        # What is missing is a rated shot: a discarded one is rated, and does not count, so the
-        # sentence says that.
+        assert error(response)["code"] == "NO_SHOT_TO_GRADE"
+        # A discarded shot is rated, and still not one to grade on.
+        await self._labelled_shot(client, app, first, "000801", "discarded")
+        response = await client.put(
+            f"/api/recipes/{created['id']}/versions/{first}/outcome", json={"outcome": "held"}
+        )
+        assert response.status_code == 409
+        assert error(response)["code"] == "NO_SHOT_TO_GRADE"
+        assert "has no shot to grade yet" in error(response)["message"]
         message = error(response)["details"]["message"]
-        assert "is rated yet" in message and "a discarded shot does not count" in message
-        assert "rate a shot" in message
+        assert "no shot of the version counts yet" in message
+        assert "a discarded, quarantined or incomplete shot does not count" in message
+        assert "brew one" in message
 
         await self._labelled_shot(client, app, first, "000802", "bad")
         body = data(
@@ -892,6 +899,7 @@ class TestPredictionsAndOutcomes:
             "bad": 1,
             "discarded": 0,
             "unrated": 0,
+            "counted": 1,
         }
         assert newest["dead_end"] is False
 

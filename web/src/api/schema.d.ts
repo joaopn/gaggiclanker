@@ -2448,8 +2448,9 @@ export interface paths {
          * Grade this version's prediction
          * @description Held, partly held, failed or inconclusive, with the why beside it.
          *
-         *     Recordable only once the version has a prediction and a rated shot (a
-         *     discarded shot does not count); changeable afterwards as often as you like.
+         *     Recordable only once the version has a prediction and a shot that counts, rated or not (a
+         *     discarded, quarantined or incomplete shot does not count); changeable afterwards as often as
+         *     you like.
          */
         put: operations["set_outcome_api_recipes__recipe_id__versions__version_id__outcome_put"];
         post?: never;
@@ -7040,6 +7041,11 @@ export interface components {
             /** Thread Id */
             thread_id?: number | null;
             /**
+             * Version Counted Now
+             * @default 0
+             */
+            version_counted_now: number;
+            /**
              * Version Has Prediction
              * @default false
              */
@@ -8658,7 +8664,8 @@ export interface components {
              *       "neutral": 0,
              *       "bad": 0,
              *       "discarded": 0,
-             *       "unrated": 0
+             *       "unrated": 0,
+             *       "counted": 0
              *     }
              */
             labels: components["schemas"]["VersionLabelCounts"];
@@ -10598,6 +10605,11 @@ export interface components {
              * @default 0
              */
             bad: number;
+            /**
+             * Counted
+             * @default 0
+             */
+            counted: number;
             /**
              * Discarded
              * @default 0

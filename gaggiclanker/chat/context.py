@@ -338,9 +338,17 @@ async def _heading(
     ]
     if version.intent:
         lines.append(f"What you are trying: {version.intent}")
-    counted_now = await RecipesRepository(db).gradable_shot_count(version.id)
+    recipes = RecipesRepository(db)
+    counted_now = await recipes.gradable_shot_count(version.id)
     last = await OutcomeProposalsRepository(db).last_answered(version.id)
     lines.append(_prediction_line(version, counted_now, _since_baseline(version, last)))
+    # Shots to grade on and none rated: the prompt asks the agent to ask for the stars first.
+    if (
+        version.outcome_state == "open"
+        and counted_now == 0
+        and await recipes.counted_shot_count(version.id) > 0
+    ):
+        lines.append("No shot of this version is rated yet.")
     return lines
 
 
@@ -505,9 +513,8 @@ def _recorded_on(version: RecipeVersionRow, counted_now: int, baseline: int | No
         if baseline == recorded
         else f"since the grade they dismissed, written on {_plural(baseline, 'counted shot')}"
     )
-    return f", recorded on {_plural(recorded, 'counted shot')}" + (
-        f"; {since} more counted {after}" if since > 0 else ""
-    )
+    on = "the curves only, no shot rated" if recorded == 0 else _plural(recorded, "counted shot")
+    return f", recorded on {on}" + (f"; {since} more counted {after}" if since > 0 else "")
 
 
 def _prediction_line(

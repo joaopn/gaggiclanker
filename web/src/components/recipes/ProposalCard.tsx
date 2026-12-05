@@ -14,6 +14,7 @@ import {
 import { ProposalNameField, useProposalName } from "@/components/profiles/ProposalName";
 import { MajorChoice } from "@/components/recipes/MajorChoice";
 import { OutcomeBadge } from "@/components/recipes/OutcomeBadge";
+import { restsOnWords } from "@/components/recipes/OutcomePanel";
 import { useSyncOwner } from "@/components/sync/SyncOwner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -594,8 +595,7 @@ export function ProposalCard({
           Accepting also records {shown.records_outcome.version_label}'s outcome:{" "}
           <OutcomeBadge state={shown.records_outcome.outcome} />
           <span className="block text-muted-foreground text-xs">
-            as the agent graded it on {shown.records_outcome.counted_shots} counted{" "}
-            {shown.records_outcome.counted_shots === 1 ? "shot" : "shots"}.
+            as the agent graded it on {restsOnWords(shown.records_outcome.counted_shots)}.
           </span>
         </p>
       ) : null}

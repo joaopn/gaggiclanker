@@ -431,6 +431,8 @@ export function VersionTimeline({
             version={entry.version}
             // Good + Neutral + Bad is the server's count of rated, not discarded shots.
             countedNow={entry.labels.good + entry.labels.neutral + entry.labels.bad}
+            // Rated or not: a version with a counted shot can be graded on its curves alone.
+            counted={entry.labels.counted}
             proposed={entry.outcome_proposal ?? null}
           />
 

@@ -164,14 +164,14 @@ class TestWriting:
         result = await OutcomeProposalsRepository(wired.db).create(row.id, current.id, _write())
         assert result.refused == "no_prediction"
 
-    async def test_a_version_with_no_counted_shot_has_nothing_to_grade(
+    async def test_a_version_with_no_counted_shot_has_no_shot_to_grade(
         self, wired: Fixtures
     ) -> None:
         recipe_id, version_id = await _graded_ready(wired, shots=0)
         proposals = OutcomeProposalsRepository(wired.db)
         assert (
             await proposals.create(recipe_id, version_id, _write())
-        ).refused == "nothing_to_grade"
+        ).refused == "no_shot_to_grade"
 
     async def test_a_discarded_shot_is_not_a_counted_one(self, wired: Fixtures) -> None:
         recipe_id, version_id = await _graded_ready(wired, shots=0)
@@ -183,7 +183,7 @@ class TestWriting:
         proposals = OutcomeProposalsRepository(wired.db)
         assert (
             await proposals.create(recipe_id, version_id, _write())
-        ).refused == "nothing_to_grade"
+        ).refused == "no_shot_to_grade"
 
     async def test_a_version_of_another_recipe_is_refused(self, wired: Fixtures) -> None:
         recipe_id, _ = await _graded_ready(wired)
@@ -329,7 +329,7 @@ class TestAnswering:
 
         result = await proposals.accept(recipe_id, stored.id)
 
-        assert result.refused == "nothing_to_grade"
+        assert result.refused == "no_shot_to_grade"
         still = await proposals.get(recipe_id, stored.id)
         assert still is not None and still.status == "proposed"
         version = await wired.recipes.get_version(version_id)

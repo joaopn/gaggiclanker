@@ -246,19 +246,28 @@ async def test_propose_outcome_accepts_a_version_whose_only_shot_is_rated(
     assert (data["status"], data["counted_shots"]) == ("proposed", 1)
 
 
-async def test_propose_outcome_still_refuses_a_version_with_no_rating(
+async def test_propose_outcome_grades_a_version_with_no_rating_on_the_curves_only(
     archive: Fixture, settings: SettingsService
 ) -> None:
+    """An unrated shot counts: the card is written on 0 rated shots, and accepting it records 0."""
     version = await a_version(archive, prediction=True)
     shot_id = await make_shot(archive.db, "001014")
-    assert await RecipesRepository(archive.db).assign_shot(shot_id, version.id)
+    recipes = RecipesRepository(archive.db)
+    assert await recipes.assign_shot(shot_id, version.id)
+    assert await recipes.gradable_shot_count(version.id) == 0
 
-    outcome = await registry.dispatch(
-        in_version(archive, settings, version), "propose_outcome", {"outcome": "held", "note": NOTE}
+    data = await call(
+        in_version(archive, settings, version), "propose_outcome", outcome="held", note=NOTE
     )
 
-    assert not outcome.ok
-    assert "has no rated shot yet" in outcome.data["detail"]
+    assert (data["status"], data["counted_shots"]) == ("proposed", 0)
+    assert "on the curves only" in data["note"]
+    assert "can rate the shots and grade again later" in data["note"]
+    accepted = await OutcomeProposalsRepository(archive.db).accept(
+        archive.recipe_id, data["proposal_id"]
+    )
+    assert accepted.refused is None and accepted.version is not None
+    assert (accepted.version.outcome, accepted.version.outcome_counted_shots) == ("held", 0)
 
 
 async def test_propose_outcome_says_a_discarded_shot_does_not_count_when_that_is_all_there_is(
@@ -279,8 +288,8 @@ async def test_propose_outcome_says_a_discarded_shot_does_not_count_when_that_is
 
     assert not outcome.ok
     detail = outcome.data["detail"]
-    assert f"{version.version_label} has no rated shot yet" in detail
-    assert "a discarded shot does not count" in detail
+    assert f"{version.version_label} has no shot that counts yet" in detail
+    assert "a discarded, quarantined or incomplete shot does not count" in detail
 
 
 # ── the rating counts ────────────────────────────────────────────────────────────
@@ -315,6 +324,8 @@ async def test_the_counts_split_by_band_and_a_discarded_shot_counts_only_as_disc
         0,
         1,
     )
+    # Every shot counts, the unrated one included.
+    assert before.counted == 6
 
     # Discarding a Good shot moves it out of Good and into Discarded, and nowhere else.
     await JudgementsRepository(archive.db).upsert(
@@ -329,6 +340,7 @@ async def test_the_counts_split_by_band_and_a_discarded_shot_counts_only_as_disc
         1,
         1,
     )
+    assert counts.counted == 5
 
 
 # ── the way back ─────────────────────────────────────────────────────────────────
@@ -629,6 +641,10 @@ async def test_the_propose_outcome_description_says_what_counts() -> None:
     spec = registry.get("propose_outcome")
     assert spec is not None
     description = spec.description
-    assert "graded against all of its counted shots (rated, not discarded)" in description
-    assert "no rated shot (a discarded shot does not count, whatever its stars)" in description
+    assert (
+        "graded against all of its counted shots (not discarded, quarantined or incomplete)"
+        in description
+    )
+    assert "no counted shot (a discarded, quarantined or incomplete shot" in description
+    assert "with no rated shot rests on the curves only" in description
     assert "Good or Bad" not in description

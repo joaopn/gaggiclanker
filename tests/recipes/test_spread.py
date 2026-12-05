@@ -130,6 +130,8 @@ class TestWhichShotsCount:
 
         assert [shot.shot_id for shot in counted] == [plain, kept]
         assert [shot.band for shot in counted] == [None, "good"]
+        # The page's count is the same rule.
+        assert (await wired.recipes.label_counts(recipe_id))[version_id].counted == 2
 
     async def test_a_shot_filed_under_another_recipe_is_not_this_recipes_evidence(
         self, wired: Fixtures

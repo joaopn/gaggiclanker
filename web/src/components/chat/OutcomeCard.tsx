@@ -5,7 +5,12 @@ import { ApiClientError } from "@/api/client";
 import type { OutcomeProposal, VersionOutcome } from "@/api/types";
 import { useChatThreadId } from "@/components/chat/tellAgent";
 import { humanisedOutcome, OutcomeBadge } from "@/components/recipes/OutcomeBadge";
-import { OutcomePanel, outcomeButtonLabel, outcomeGate } from "@/components/recipes/OutcomePanel";
+import {
+  OutcomePanel,
+  outcomeButtonLabel,
+  outcomeGate,
+  restsOnWords,
+} from "@/components/recipes/OutcomePanel";
 import { Button } from "@/components/ui/button";
 import { useVocabulary } from "@/hooks/useCatalog";
 import {
@@ -55,15 +60,11 @@ export function outcomeFailure(error: Error): string {
     if (error.code === "OUTCOME_PROPOSAL_DECIDED") {
       return "This grade was already answered, here in another tab or on the Recipe page. The card will show how once it refreshes.";
     }
-    if (error.code === "NOTHING_TO_GRADE") {
-      return "No shot of this version is rated any more (a discarded one does not count), so there is nothing to grade. Rate a shot, or dismiss this grade.";
+    if (error.code === "NO_SHOT_TO_GRADE") {
+      return "No shot of this version counts any more (a discarded, quarantined or incomplete one does not), so there is nothing to grade. Dismiss this grade.";
     }
   }
   return error.message;
-}
-
-function shotsWords(count: number): string {
-  return `${count} counted ${count === 1 ? "shot" : "shots"}`;
 }
 
 export function OutcomeCard({ recipeId, proposalId, fallback }: OutcomeCardProps) {
@@ -75,7 +76,7 @@ export function OutcomeCard({ recipeId, proposalId, fallback }: OutcomeCardProps
         <p className="rounded-md border border-primary/40 bg-primary/5 p-2 text-sm">
           A grade for {fallback.version}: {fallback.outcome.replace("_", " ")}
           <span className="block text-muted-foreground text-xs">
-            on {shotsWords(fallback.countedShots)} · waiting for you
+            on {restsOnWords(fallback.countedShots)} · waiting for you
           </span>
         </p>
       </div>
@@ -139,7 +140,7 @@ function LiveOutcomeCard({ recipeId, row }: { recipeId: number; row: OutcomeProp
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <OutcomeBadge state={shown.outcome} testId="outcome-card-badge" />
         <span className="text-muted-foreground text-xs" data-testid="outcome-card-shots">
-          on {shotsWords(shown.counted_shots)}
+          on {restsOnWords(shown.counted_shots)}
           {waiting && more > 0 ? ` · ${more} more since` : ""}
         </span>
       </div>
@@ -383,8 +384,9 @@ function VersionNow({
     recordedByThisCard !== undefined && (row.version_outcome ?? null) !== recordedByThisCard;
   const recordedOn = recorded ? (row.version_outcome_counted_shots ?? null) : null;
   const more = recordedOn !== null ? row.counted_shots_now - recordedOn : 0;
-  // The same gate as the Recipe page's row: the version's prediction and the counted shots now.
-  const { canRecord, reason } = outcomeGate(row.version_has_prediction, row.counted_shots_now);
+  // The same gate as the Recipe page's row: the version's prediction and its counted shots now,
+  // rated or not. The rated count stays what "more since" and the curves-only line read.
+  const { canRecord, reason } = outcomeGate(row.version_has_prediction, row.version_counted_now);
 
   return (
     <div className="mt-2 space-y-1.5" data-testid="outcome-card-now">
@@ -400,7 +402,7 @@ function VersionNow({
       {more > 0 ? (
         <p className="text-muted-foreground text-xs" data-testid="outcome-card-since">
           {more} more counted {more === 1 ? "shot" : "shots"} since the outcome was recorded on{" "}
-          {recordedOn}.
+          {recordedOn === 0 ? "the curves only" : recordedOn}.
         </p>
       ) : null}
       {canRecord || recorded ? (
@@ -437,6 +439,7 @@ function VersionNow({
             outcomeNote={row.version_outcome_note}
             canRecord={canRecord}
             reason={reason}
+            rated={row.counted_shots_now}
             onClose={() => setOpen(false)}
           />
         ) : null}

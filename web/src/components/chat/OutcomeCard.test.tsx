@@ -106,6 +106,17 @@ describe("OutcomeCard", () => {
     );
   });
 
+  it("says a grade on no rated shot rests on the curves only", async () => {
+    getOutcomeProposals.mockResolvedValue({
+      items: [outcomeProposal({ counted_shots: 0, counted_shots_now: 0 })],
+    });
+    renderCard();
+
+    expect(await screen.findByTestId("outcome-card-shots")).toHaveTextContent(
+      "on the curves only, no shot rated",
+    );
+  });
+
   it("says when the version's recorded outcome differs, so Accept is never a surprise", async () => {
     getOutcomeProposals.mockResolvedValue({
       items: [outcomeProposal({ version_outcome: "held" })],
@@ -340,10 +351,10 @@ describe("OutcomeCard", () => {
     it("when there is nothing left to grade", () => {
       const error = new ApiClientError("Version 22 has no Good or Bad shot yet", {
         status: 409,
-        code: "NOTHING_TO_GRADE",
+        code: "NO_SHOT_TO_GRADE",
       });
       expect(outcomeFailure(error)).toBe(
-        "No shot of this version is rated any more (a discarded one does not count), so there is nothing to grade. Rate a shot, or dismiss this grade.",
+        "No shot of this version counts any more (a discarded, quarantined or incomplete one does not), so there is nothing to grade. Dismiss this grade.",
       );
     });
 
@@ -497,6 +508,14 @@ describe("OutcomeCard", () => {
         );
       });
 
+      it("says a recorded outcome on no rated shot was recorded on the curves only", async () => {
+        decided({ version_outcome_counted_shots: 0, counted_shots_now: 2 });
+        renderCard();
+        expect(await screen.findByTestId("outcome-card-since")).toHaveTextContent(
+          "2 more counted shots since the outcome was recorded on the curves only.",
+        );
+      });
+
       it("says one in the singular", async () => {
         decided({ counted_shots_now: 4 });
         renderCard();
@@ -557,9 +576,21 @@ describe("OutcomeCard", () => {
         });
         renderCard();
         expect(await screen.findByTestId("outcome-card-reason")).toHaveTextContent(
-          "No rated shot yet",
+          "No shot of this version counts yet",
         );
         expect(screen.queryByRole("button", { name: /outcome/ })).toBeNull();
+      });
+
+      it("offers to record another on a version whose counted shot is not rated", async () => {
+        decided({
+          version_outcome: null,
+          version_outcome_counted_shots: null,
+          counted_shots_now: 0,
+          version_counted_now: 1,
+        });
+        renderCard();
+        expect(await screen.findByRole("button", { name: "Record the outcome" })).toBeEnabled();
+        expect(screen.queryByTestId("outcome-card-reason")).toBeNull();
       });
 
       it("still lets a recorded outcome be cleared once no shot counts, and not changed", async () => {

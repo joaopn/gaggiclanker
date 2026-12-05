@@ -301,7 +301,8 @@ class RecipeVersionDetail(BaseModel):
     #: Computed from the list, not from the row: it is a fact about what came
     #: after, not about this version.
     dead_end: bool = False
-    #: How this version's shots were rated (and how many were discarded). Counted over the
+    #: How this version's shots were rated (and how many were discarded), and how many count
+    #: (`counted`: what a grade needs one of). Counted over the
     #: Recipe's shots rather than over `shots` above, which is capped at `SHOTS_PER_RECIPE`.
     labels: VersionLabelCounts = VersionLabelCounts()
     #: This version's shots against the compared version's, measure by measure,
@@ -534,15 +535,15 @@ def _refusal_no_prediction(recipe_id: int, version_id: int | None) -> AppError:
     )
 
 
-def _refusal_nothing_to_grade(recipe_id: int, version_id: int | None) -> AppError:
+def _refusal_no_shot_to_grade(recipe_id: int, version_id: int | None) -> AppError:
     return Conflict(
-        f"Version {version_id} has no rated shot yet",
-        code="NOTHING_TO_GRADE",
+        f"Version {version_id} has no shot to grade yet",
+        code="NO_SHOT_TO_GRADE",
         details={
             "field": "outcome",
             "message": (
-                "no shot of the version is rated yet (a discarded shot does not count): "
-                "rate a shot before grading the prediction"
+                "no shot of the version counts yet (a discarded, quarantined or incomplete "
+                "shot does not count): brew one before grading the prediction"
             ),
         },
     )
@@ -648,8 +649,9 @@ def _proposal_error(refusal: ProposalRefusal, recipe_id: int, proposal_id: int) 
             details={
                 "field": "outcome",
                 "message": (
-                    "no shot of the version is rated any more (a discarded shot does not "
-                    "count): rate a shot, or dismiss the grade, and accept again"
+                    "no shot of the version counts any more (a discarded, quarantined or "
+                    "incomplete shot does not count): dismiss the grade, or brew a shot, and "
+                    "accept again"
                 ),
             },
         )
@@ -722,7 +724,7 @@ _REFUSALS: dict[VersionRefusal, Callable[[int, int | None], AppError]] = {
     "has_outcome": _refusal_has_outcome,
     "bad_compare": _refusal_bad_compare,
     "no_prediction": _refusal_no_prediction,
-    "nothing_to_grade": _refusal_nothing_to_grade,
+    "no_shot_to_grade": _refusal_no_shot_to_grade,
     "no_target": _refusal_no_target,
     "current_version": _refusal_current_version,
     "designing": _refusal_designing,
@@ -1189,8 +1191,9 @@ async def set_outcome(
 ) -> JSONResponse:
     """Held, partly held, failed or inconclusive, with the why beside it.
 
-    Recordable only once the version has a prediction and a rated shot (a
-    discarded shot does not count); changeable afterwards as often as you like.
+    Recordable only once the version has a prediction and a shot that counts, rated or not (a
+    discarded, quarantined or incomplete shot does not count); changeable afterwards as often as
+    you like.
     """
     return _unwrap(await recipes.set_outcome(recipe_id, version_id, body), recipe_id, version_id)
 
@@ -1351,15 +1354,15 @@ def _outcome_error(
             code="OUTCOME_PROPOSAL_DECIDED",
             details={"field": "status", "message": "it is no longer waiting for an answer"},
         )
-    if refusal == "nothing_to_grade":
+    if refusal == "no_shot_to_grade":
         return Conflict(
-            f"{named} has no rated shot yet",
-            code="NOTHING_TO_GRADE",
+            f"{named} has no shot to grade yet",
+            code="NO_SHOT_TO_GRADE",
             details={
                 "field": "outcome",
                 "message": (
-                    "no shot of the version is rated yet (a discarded shot does not count): "
-                    "rate a shot before grading the prediction"
+                    "no shot of the version counts yet (a discarded, quarantined or incomplete "
+                    "shot does not count): brew one before grading the prediction"
                 ),
             },
         )

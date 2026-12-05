@@ -187,7 +187,7 @@ class TestRefusals:
         version = await _predicted_version(archive, shots=0)
         ctx = _in_version(archive, settings, version)
         data = await refuse(ctx, "propose_outcome", outcome="held", note=NOTE)
-        assert "has no rated shot yet" in data["detail"]
+        assert "has no shot that counts yet" in data["detail"]
 
     async def test_an_outcome_outside_the_vocabulary(
         self, archive: Fixture, settings: SettingsService

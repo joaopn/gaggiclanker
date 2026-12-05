@@ -74,6 +74,7 @@ from gaggiclanker.db.repos.profiles import version_name_sql
 from gaggiclanker.db.repos.shots import (
     NEEDS_RECIPE_SQL,
     RATING_BAND_SQL,
+    counted_shot_sql,
     not_discarded_sql,
     rating_band_sql,
     shot_label_sql,
@@ -477,6 +478,9 @@ class VersionLabelCounts(BaseModel):
     discarded: int = 0
     #: Shots on this version with no rating (and not discarded) — judged or not.
     unrated: int = 0
+    #: Shots that count (:func:`counted_shot_sql`: not quarantined, not incomplete, not
+    #: discarded), rated or not. A version with one and a prediction can be graded.
+    counted: int = 0
 
 
 class RecipeTrackRecord(BaseModel):
@@ -508,7 +512,7 @@ type VersionRefusal = Literal[
     "has_outcome",
     "bad_compare",
     "no_prediction",
-    "nothing_to_grade",
+    "no_shot_to_grade",
     "no_target",
     "current_version",
     "designing",
@@ -2109,11 +2113,12 @@ class RecipesRepository(Repository):
     ) -> VersionWriteResult:
         """Grade this version's prediction. Changeable, and never automatic.
 
-        Two things have to exist before there is a grade to give: a prediction,
-        and a shot somebody has actually formed a view about. That is a rated shot (the Rating
-        column's rating, any band) that was not discarded. A discarded shot says the shot went
-        wrong, not that the recipe did, and grading a prediction on one would be reading the
-        wrong signal, whatever its rating.
+        Two things have to exist before there is a grade to give: a prediction, and a shot
+        that counts (:func:`counted_shot_sql`: not quarantined, not incomplete, not discarded).
+        A discarded shot says the shot went wrong, not that the recipe did, and grading a
+        prediction on one would be reading the wrong signal, whatever its rating. A shot nobody
+        rated does count: its curves are evidence, and the person should not have to invent
+        stars to grade on them. Rating first is the agent's advice, not a rule here.
         """
         async with self.db.transaction():
             return await self.grade_in_transaction(recipe_id, version_id, spec)
@@ -2137,7 +2142,8 @@ class RecipesRepository(Repository):
 
         The grade is stored with the number of counted shots it was recorded on, in the same
         statement: ``counted_shots`` when the caller says what the grade was written on (an
-        accepted card carries it), otherwise the count now.
+        accepted card carries it), otherwise the count now. That number is the rated shots
+        (:meth:`gradable_shot_count`), so a grade on the curves only is recorded on 0.
         """
         now = utc_now()
         version = await self.version_of_recipe(recipe_id, version_id)
@@ -2145,8 +2151,8 @@ class RecipesRepository(Repository):
             return VersionWriteResult(refused="no_version")
         if not version.prediction:
             return VersionWriteResult(refused="no_prediction")
-        if not await self._has_gradable_shot(version_id):
-            return VersionWriteResult(refused="nothing_to_grade")
+        if await self.counted_shot_count(version_id) == 0:
+            return VersionWriteResult(refused="no_shot_to_grade")
         recorded_on = (
             counted_shots
             if counted_shots is not None
@@ -2323,16 +2329,31 @@ class RecipesRepository(Repository):
         )
         return self.to_model(RecipeVersionRow, row)
 
-    async def _has_gradable_shot(self, version_id: int) -> bool:
-        return await self.gradable_shot_count(version_id) > 0
+    async def counted_shot_count(self, version_id: int) -> int:
+        """How many shots of this version count (:func:`counted_shot_sql`), rated or not.
+
+        The outcome guard: a version with a prediction and one of these can be graded, on its
+        curves when nobody rated a shot yet.
+        """
+        return int(
+            await self.db.fetch_value(
+                f"""
+                SELECT COUNT(*) FROM shots s
+                LEFT JOIN shot_judgements j ON j.shot_id = s.id
+                WHERE s.recipe_version_id = ? AND {counted_shot_sql()}
+                """,  # noqa: S608 - the only interpolation is an SQL expression, a constant
+                (version_id,),
+            )
+            or 0
+        )
 
     async def gradable_shot_count(self, version_id: int) -> int:
         """How many shots of this version are rated and not discarded.
 
-        The shots a grade rests on: a discarded shot says the shot went wrong,
-        not that the recipe did, and a Neutral (3 star) shot counts. One definition, read by the
-        outcome guard and by the agent's proposed grade, which records how many it was written
-        on. The band is the shared rule (:data:`RATING_BAND_SQL`).
+        The number a grade is recorded on: a discarded shot says the shot went wrong,
+        not that the recipe did, and a Neutral (3 star) shot counts. Read by the agent's
+        proposed grade, which records how many it was written on, and by the grade itself; 0 is
+        a grade on the curves only. The band is the shared rule (:data:`RATING_BAND_SQL`).
         """
         return int(
             await self.db.fetch_value(
@@ -2353,7 +2374,8 @@ class RecipesRepository(Repository):
 
         Good, Neutral and Bad count the rating's band (:data:`RATING_BAND_SQL`) of a shot that
         was not discarded; ``discarded`` counts the discarded ones whatever their stars, so a
-        shot is in exactly one part; ``unrated`` is a shot with neither.
+        shot is in exactly one part; ``unrated`` is a shot with neither. ``counted`` is the
+        shots that count (:func:`counted_shot_sql`), across the parts.
         """
         rows = await self.db.fetch_all(
             f"""
@@ -2362,10 +2384,12 @@ class RecipesRepository(Repository):
                    SUM(NOT d.discarded AND d.band = 'neutral') AS neutral,
                    SUM(NOT d.discarded AND d.band = 'bad') AS bad,
                    SUM(d.discarded) AS discarded,
-                   SUM(NOT d.discarded AND d.band IS NULL) AS unrated
+                   SUM(NOT d.discarded AND d.band IS NULL) AS unrated,
+                   SUM(d.counted) AS counted
             FROM (
                 SELECT s.recipe_version_id AS version_id, ({RATING_BAND_SQL}) AS band,
-                       NOT ({not_discarded_sql()}) AS discarded
+                       NOT ({not_discarded_sql()}) AS discarded,
+                       {counted_shot_sql()} AS counted
                 FROM shots s
                 JOIN recipe_versions v ON v.id = s.recipe_version_id
                 LEFT JOIN shot_judgements j ON j.shot_id = s.id
@@ -2383,6 +2407,7 @@ class RecipesRepository(Repository):
                 bad=int(row["bad"] or 0),
                 discarded=int(row["discarded"] or 0),
                 unrated=int(row["unrated"] or 0),
+                counted=int(row["counted"] or 0),
             )
             for row in rows
         }
@@ -2833,9 +2858,7 @@ class RecipesRepository(Repository):
             LEFT JOIN shot_judgements j ON j.shot_id = sh.id
             LEFT JOIN device_shot_notes n ON n.shot_id = sh.id
             WHERE v.recipe_id = ?
-              AND sh.quarantined = 0
-              AND sh.incomplete = 0
-              AND {not_discarded_sql()}
+              AND {counted_shot_sql(s="sh")}
             ORDER BY sh.id
             """,  # noqa: S608 - the interpolation is the module constant above, the id is bound
             (recipe_id,),

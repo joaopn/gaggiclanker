@@ -466,7 +466,7 @@ export function proposal(overrides: Partial<RecipeProposal> = {}): RecipeProposa
 
 /** A grade an agent proposed for v2 of Recipe 3 that nobody has answered. */
 export function outcomeProposal(overrides: Partial<OutcomeProposal> = {}): OutcomeProposal {
-  return {
+  const row: Omit<OutcomeProposal, "version_counted_now"> = {
     id: 11,
     recipe_id: 3,
     recipe_version_id: 22,
@@ -488,6 +488,9 @@ export function outcomeProposal(overrides: Partial<OutcomeProposal> = {}): Outco
     decided_at: null,
     ...overrides,
   };
+  // The version's counted shots, rated or not, default to its rated ones; a test pins a
+  // different number by passing it.
+  return { ...row, version_counted_now: overrides.version_counted_now ?? row.counted_shots_now };
 }
 
 /** A Recipe still being designed: a bean and a grinder, and a version 1 with no recipe. */
@@ -600,7 +603,13 @@ export function designProposal(overrides: Partial<RecipeProposal> = {}): RecipeP
 export function labelCounts(
   overrides: Partial<RecipeVersionDetail["labels"]> = {},
 ): RecipeVersionDetail["labels"] {
-  return { good: 0, neutral: 0, bad: 0, discarded: 0, unrated: 0, ...overrides };
+  const filed = { good: 0, neutral: 0, bad: 0, discarded: 0, unrated: 0, ...overrides };
+  // Counted (not discarded, quarantined or incomplete) defaults to every shot that is not
+  // discarded; a test pins a different number by passing it.
+  return {
+    counted: filed.good + filed.neutral + filed.bad + filed.unrated,
+    ...filed,
+  };
 }
 
 export function trackRecord(

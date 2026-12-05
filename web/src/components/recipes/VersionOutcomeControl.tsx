@@ -2,7 +2,12 @@ import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import type { OutcomeProposal, RecipeVersionRow } from "@/api/types";
 import { OutcomeBadge } from "@/components/recipes/OutcomeBadge";
-import { OutcomePanel, outcomeButtonLabel, outcomeGate } from "@/components/recipes/OutcomePanel";
+import {
+  OutcomePanel,
+  outcomeButtonLabel,
+  outcomeGate,
+  restsOnWords,
+} from "@/components/recipes/OutcomePanel";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -12,7 +17,8 @@ import { Button } from "@/components/ui/button";
  * seeing, not gaps. The control beside it offers exactly what the server will
  * accept, which is not one condition but two: **clearing** a grade is allowed
  * at any time, while **recording or changing** one needs a prediction and a
- * rated shot (a discarded one does not count). A version whose shots were later
+ * counted shot, rated or not (a discarded, quarantined or incomplete one does
+ * not count). A version whose shots were later
  * unfiled therefore still opens, and offers Clear alone — a panel that refused
  * to open would strand a grade nobody can take back.
  *
@@ -29,15 +35,21 @@ export function VersionOutcomeControl({
   recipeId,
   version,
   countedNow,
+  counted,
   proposed = null,
 }: {
   recipeId: number;
   version: RecipeVersionRow;
   /**
-   * How many shots are counted now (rated, not discarded): the number a recorded outcome's own
-   * count is compared with, and whether there is anything to grade at all.
+   * How many shots are rated now (rated, not discarded): the number a recorded outcome's own
+   * count is compared with.
    */
   countedNow: number;
+  /**
+   * How many shots count now (not discarded, quarantined or incomplete), rated or not: whether
+   * there is anything to grade at all.
+   */
+  counted: number;
   /**
    * The grade an agent proposed for this version that nobody has answered. Shown
    * beside the recorded outcome and never as one: it is words until a person
@@ -52,7 +64,7 @@ export function VersionOutcomeControl({
   const state = version.outcome_state;
   const recorded = version.outcome != null;
   // Exactly the server's rule for `PUT .../outcome`.
-  const { canRecord, reason } = outcomeGate(Boolean(version.prediction), countedNow);
+  const { canRecord, reason } = outcomeGate(Boolean(version.prediction), counted);
   // How many shots were counted after the outcome was recorded; only known when the outcome
   // says how many it was recorded on (an older one, or one typed before the count was kept,
   // does not).
@@ -66,7 +78,7 @@ export function VersionOutcomeControl({
         <OutcomeBadge state={state} />
         {recordedOn !== null ? (
           <span className="text-muted-foreground text-xs" data-testid="outcome-count">
-            on {recordedOn} counted {recordedOn === 1 ? "shot" : "shots"}
+            on {restsOnWords(recordedOn)}
             {moreSince > 0 ? ` · ${moreSince} more counted since` : ""}
           </span>
         ) : null}
@@ -95,7 +107,7 @@ export function VersionOutcomeControl({
           <OutcomeBadge state={proposed.outcome} />
           <span className="text-muted-foreground text-xs">
             {" "}
-            on {proposed.counted_shots} counted {proposed.counted_shots === 1 ? "shot" : "shots"}.
+            on {restsOnWords(proposed.counted_shots)}.
             {recorded && proposed.outcome !== version.outcome
               ? " It differs from what is recorded."
               : ""}{" "}
@@ -143,6 +155,7 @@ export function VersionOutcomeControl({
             outcomeNote={version.outcome_note ?? ""}
             canRecord={canRecord}
             reason={reason}
+            rated={countedNow}
             onClose={() => setOpen(false)}
           />
         ) : null}

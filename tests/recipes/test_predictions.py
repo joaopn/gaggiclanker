@@ -328,20 +328,27 @@ class TestOutcome:
 
         assert result.refused == "no_prediction"
 
-    async def test_it_is_refused_until_a_shot_has_been_judged(self, wired: Fixtures) -> None:
+    async def test_it_is_refused_until_a_shot_counts(self, wired: Fixtures) -> None:
         """A discarded shot says the shot went wrong, not that the recipe did."""
         recipe_id, versions = await _recipe_with_versions(wired)
         await wired.recipes.set_prediction(
             recipe_id, versions[1].id, VersionPredictionWrite(prediction="less bitter")
         )
-        await _judged_shot(wired, versions[1].id, "000703", None)
         await _judged_shot(wired, versions[1].id, "000704", "discarded")
 
         assert (
             await wired.recipes.set_outcome(
                 recipe_id, versions[1].id, VersionOutcomeWrite(outcome="held")
             )
-        ).refused == "nothing_to_grade"
+        ).refused == "no_shot_to_grade"
+
+        # An unrated shot counts: the person's own grade on the curves records, on 0 rated shots.
+        await _judged_shot(wired, versions[1].id, "000703", None)
+        curves = await wired.recipes.set_outcome(
+            recipe_id, versions[1].id, VersionOutcomeWrite(outcome="held")
+        )
+        assert curves.version is not None
+        assert (curves.version.outcome, curves.version.outcome_counted_shots) == ("held", 0)
 
         await _judged_shot(wired, versions[1].id, "000705", "bad")
         result = await wired.recipes.set_outcome(
@@ -356,7 +363,7 @@ class TestOutcome:
         assert result.version.outcome_at
         assert result.version.outcome_state == "partly_held"
 
-    async def test_a_grade_can_be_cleared_but_not_changed_once_there_is_nothing_to_grade(
+    async def test_a_grade_can_be_cleared_but_not_changed_once_there_is_no_shot_to_grade(
         self, wired: Fixtures
     ) -> None:
         """Clearing is always allowed; re-grading needs something to grade.
@@ -378,7 +385,7 @@ class TestOutcome:
         changed = await wired.recipes.set_outcome(
             recipe_id, versions[1].id, VersionOutcomeWrite(outcome="failed")
         )
-        assert changed.refused == "nothing_to_grade"
+        assert changed.refused == "no_shot_to_grade"
 
         cleared = await wired.recipes.clear_outcome(recipe_id, versions[1].id)
         assert cleared.version is not None and cleared.version.outcome is None

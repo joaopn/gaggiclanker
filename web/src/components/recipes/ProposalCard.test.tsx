@@ -171,6 +171,18 @@ describe("ProposalCard", () => {
       expect(line).toHaveTextContent("as the agent graded it on 3 counted shots");
     });
 
+    it("says a grade on no rated shot rests on the curves only", () => {
+      renderWithQueryClient(
+        <ProposalCard
+          recipeId={3}
+          proposal={proposal({ records_outcome: outcomeProposal({ counted_shots: 0 }) })}
+        />,
+      );
+      expect(screen.getByTestId("proposal-records-outcome")).toHaveTextContent(
+        "as the agent graded it on the curves only, no shot rated.",
+      );
+    });
+
     it("says nothing when no grade is waiting", () => {
       renderWithQueryClient(<ProposalCard recipeId={3} proposal={proposal()} />);
       expect(screen.queryByTestId("proposal-records-outcome")).not.toBeInTheDocument();

@@ -488,6 +488,14 @@ def not_discarded_sql(j: str = "j") -> str:
     return f"COALESCE({j}.discarded, 0) = 0"
 
 
+def counted_shot_sql(s: str = "s", j: str = "j") -> str:
+    """A shot that counts for its Recipe version (over the ``shots`` and ``shot_judgements``
+    aliases): not quarantined, not incomplete, not discarded. Rated or not: an unrated shot is
+    plain data. The one predicate behind the spread and the evidence, the count the Recipe page
+    is served, and the rule that a version has something to grade."""
+    return f"({s}.quarantined = 0 AND {s}.incomplete = 0 AND {not_discarded_sql(j)})"
+
+
 def shot_label_sql(label: str, j: str = "j", n: str = "n", s: str = "s") -> str:
     """The condition for a shot search's ``label``: ``good``, ``neutral`` or ``bad`` is the rating
     band of a shot that was not discarded; ``discard`` is the discarded shots, whatever their

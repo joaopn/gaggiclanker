@@ -69,6 +69,18 @@ class TestTheOutcomeLine:
         assert line.startswith(f"Outcome: failed, recorded on {shots}.")
         assert "more counted since" not in line
 
+    async def test_an_outcome_recorded_on_no_rated_shot_says_the_curves(
+        self, experiment: Experiment
+    ) -> None:
+        await experiment.db.execute(
+            "UPDATE recipe_versions SET outcome_counted_shots = 0 WHERE id = ?", (experiment.v2,)
+        )
+
+        line = _outcome_line(await _context(experiment, experiment.v2))
+
+        assert line.startswith("Outcome: failed, recorded on the curves only, no shot rated")
+        assert "0 counted shots" not in line
+
     async def test_it_says_how_many_were_counted_since(self, experiment: Experiment) -> None:
         recorded = await _stored(experiment, experiment.v2)
         assert recorded is not None

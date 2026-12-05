@@ -1704,18 +1704,19 @@ class ProposeOutcomeOutput(_Model):
     permission="propose",
     description=(
         "Propose how THIS conversation's version turned out — held, partly_held, failed or "
-        "inconclusive — graded against all of its counted shots (rated, not discarded), never one "
-        "shot. It records nothing: the person sees a card and accepts it, records another "
-        "outcome, or dismisses it, and until they accept it the version's outcome is what it "
-        "was. Refused when the version has no prediction (there is nothing to grade) or no "
-        "rated shot (a discarded shot does not count, whatever its stars). Call it at the "
-        "end of your grade, "
-        "once; a second call replaces the first while the person has not answered. Once the "
-        "person has answered, call it again only when shots were counted after the recorded "
-        "outcome; accepting it replaces that outcome. While the version's outcome is open and "
-        "the grade is waiting you may propose the next version in the same answer, and "
-        "accepting that version records the grade. When an outcome is already recorded, the "
-        "grade is answered on its own card and accepting a version does not record it."
+        "inconclusive — graded against all of its counted shots (not discarded, quarantined or "
+        "incomplete), never one shot. It records nothing: the person sees a card and accepts it, "
+        "records another outcome, or dismisses it, and until they accept it the version's outcome "
+        "is what it was. Refused when the version has no prediction (there is nothing to grade) "
+        "or no counted shot (a discarded, quarantined or incomplete shot does not count, whatever "
+        "its stars). A grade of a version with no rated shot rests on the curves only. Call it at "
+        "the end of your grade, once; a second call replaces the first while the person has not "
+        "answered. Once the person has answered, call it again only when shots were counted "
+        "after the recorded outcome; accepting it replaces that outcome. While the version's "
+        "outcome is open and the grade is waiting you may propose the next version in the same "
+        "answer, and accepting that version records the grade. When an outcome is already "
+        "recorded, the grade is answered on its own card and accepting a version does not record "
+        "it."
     ),
 )
 async def propose_outcome(ctx: ToolContext, args: ProposeOutcomeInput) -> ProposeOutcomeOutput:
@@ -1765,12 +1766,11 @@ async def propose_outcome(ctx: ToolContext, args: ProposeOutcomeInput) -> Propos
             {"outcome": outcome, "note": note, "thread_id": ctx.thread_id}
         ),
     )
-    if result.refused == "nothing_to_grade":
+    if result.refused == "no_shot_to_grade":
         raise ValueError(
-            f"{version.version_label} has no rated shot yet (a discarded shot does not "
-            "count, however it was rated), so there is nothing to grade it on. Ask them "
-            "to rate a shot, or say what you would look for in the next "
-            "one."
+            f"{version.version_label} has no shot that counts yet (a discarded, quarantined or "
+            "incomplete shot does not count), so there is nothing to grade it on. Say what you "
+            "would look for in the next one."
         )
     if result.refused == "bad_thread":
         raise ValueError(
@@ -1781,6 +1781,7 @@ async def propose_outcome(ctx: ToolContext, args: ProposeOutcomeInput) -> Propos
     if result.refused is not None or result.proposal is None:
         raise ValueError(f"{version.version_label} cannot be graded right now.")
     stored = result.proposal
+    on_curves = stored.counted_shots == 0
     return ProposeOutcomeOutput(
         proposal_id=stored.id,
         recipe_id=recipe_id,
@@ -1797,10 +1798,21 @@ async def propose_outcome(ctx: ToolContext, args: ProposeOutcomeInput) -> Propos
                 if version.outcome is None
                 else f"{outcome_label(version.outcome).lower()} as they recorded it"
             )
-            + f". They see a card with your grade ({outcome_label(stored.outcome).lower()}, on "
-            f"{stored.counted_shots} counted shot{'' if stored.counted_shots == 1 else 's'}) and "
-            "can accept it, record another outcome, or dismiss it. Say the grade in one "
-            "sentence with the per-claim lines above it. "
+            + f". They see a card with your grade ({outcome_label(stored.outcome).lower()}, "
+            + (
+                "on the curves only"
+                if on_curves
+                else f"on {stored.counted_shots} counted shot"
+                f"{'' if stored.counted_shots == 1 else 's'}"
+            )
+            + ") and can accept it, record another outcome, or dismiss it. "
+            + (
+                "No shot is rated, so the grade rests on the curves only; the person can rate "
+                "the shots and grade again later. "
+                if on_curves
+                else ""
+            )
+            + "Say the grade in one sentence with the per-claim lines above it. "
             + (
                 "If you also propose the next version now, accepting that version records this "
                 "grade; do not name the next version as decided."

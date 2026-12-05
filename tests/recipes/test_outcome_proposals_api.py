@@ -124,11 +124,15 @@ class TestWhatThePageReads:
         await app.state.db.execute(
             "UPDATE recipes SET current_version_id = ? WHERE id = ?", (first, recipe_id)
         )
+        # v1's one shot loses its stars: it still counts, and is no longer rated.
+        await app.state.db.execute("DELETE FROM shot_judgements")
 
         detail = data(await client.get(f"/api/recipes/{recipe_id}"))
 
         assert detail["versions"][0]["version"]["id"] == newer.id
         assert detail["outcome_proposal"]["id"] == proposal_id
+        waiting = detail["outcome_proposal"]
+        assert (waiting["version_counted_now"], waiting["counted_shots_now"]) == (1, 0)
 
     async def test_the_waiting_grade_is_listed_with_the_answered_ones(
         self,
@@ -281,13 +285,14 @@ class TestAnswering:
         response = await client.post(_url(recipe_id, proposal_id, "accept"))
 
         assert response.status_code == 409
-        assert error(response)["code"] == "NOTHING_TO_GRADE"
+        assert error(response)["code"] == "NO_SHOT_TO_GRADE"
         # Names the version it is about, never "Version None".
-        assert "v1 has no rated shot yet" in error(response)["message"]
+        assert "v1 has no shot to grade yet" in error(response)["message"]
         assert "None" not in error(response)["message"]
         # The route's own `details.message` says what is missing, as the Recipe page's does.
         details = error(response)["details"]["message"]
-        assert "is rated yet" in details and "a discarded shot does not count" in details
+        assert "no shot of the version counts yet" in details
+        assert "a discarded, quarantined or incomplete shot does not count" in details
         waiting = data(await client.get(f"/api/recipes/{recipe_id}"))["outcome_proposal"]
         assert waiting is not None and waiting["id"] == proposal_id
 
@@ -450,7 +455,8 @@ class TestTheNextVersionCardSaysItRecordsTheGrade:
         assert response.status_code == 409
         assert error(response)["code"] == "PROPOSAL_GRADE_UNRECORDABLE"
         message = error(response)["details"]["message"]
-        assert "is rated any more" in message and "a discarded shot does not count" in message
+        assert "counts any more" in message
+        assert "a discarded, quarantined or incomplete shot does not count" in message
 
 
 class TestTheCountOnTheRoutes:

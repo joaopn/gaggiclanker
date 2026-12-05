@@ -559,6 +559,13 @@ describe("VersionTimeline", () => {
       expect(screen.getAllByRole("button", { name: "Change the outcome" })[0]).toBeEnabled();
     });
 
+    it("says a grade recorded on no rated shot rests on the curves only", () => {
+      recorded({ outcome_counted_shots: 0 }, { unrated: 1 });
+      expect(screen.getAllByTestId("outcome-count")[0]).toHaveTextContent(
+        "on the curves only, no shot rated",
+      );
+    });
+
     it("says nothing about a count that is not known, with the same shots", () => {
       // Half one: with the count known the line is there.
       const first = recorded({ outcome_counted_shots: 1 }, { good: 1 });
@@ -648,11 +655,34 @@ describe("VersionTimeline", () => {
     // The reason is text on the page tied to the button, not a `title` on a
     // control nothing can focus.
     const described = document.getElementById(buttons[0].getAttribute("aria-describedby") ?? "");
-    expect(described).toHaveTextContent("No rated shot yet");
-    expect(described).toHaveTextContent("a discarded one does not count");
+    expect(described).toHaveTextContent("No shot of this version counts yet");
+    expect(described).toHaveTextContent("a discarded, quarantined or incomplete one does not");
     // And on the version that predicted nothing, the reason is the other one.
     const other = document.getElementById(buttons[1].getAttribute("aria-describedby") ?? "");
     expect(other).toHaveTextContent("states no prediction");
+  });
+
+  it("offers a grade on the curves alone when a shot counts and none is rated", async () => {
+    const user = setupUser();
+    const detail = recipeDetail();
+    detail.versions[0].version = version({
+      id: 22,
+      version_major: 2,
+      prediction: "less bitter",
+      outcome_state: "open",
+    });
+    detail.versions[0].labels = labelCounts({ unrated: 1, counted: 1 });
+    renderWithQueryClient(
+      <VersionTimeline recipeId={3} versions={detail.versions} judgements={detail.judgements} />,
+    );
+
+    const trigger = screen.getAllByRole("button", { name: "Record the outcome" })[0];
+    expect(trigger).toBeEnabled();
+    await user.click(trigger);
+    expect(screen.getByTestId("outcome-curves-only")).toHaveTextContent(
+      "No shot is rated yet: this outcome will rest on the curves only.",
+    );
+    expect(screen.getByTestId("outcome-choices")).toBeInTheDocument();
   });
 
   it("still lets a grade be cleared once its shots are gone", async () => {

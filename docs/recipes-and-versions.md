@@ -92,7 +92,7 @@ The stars are the judgement: yours, then the machine's notes card, then the mach
 
 No rating, or a rating of 0, is none. The stars are coloured by the same bands (green for Good, grey for Neutral, amber for Bad).
 
-The counts, the gold standard (the Good shots), what a prediction can be graded on (any rated shot that is not discarded), the way back to a version that worked (one with a Good shot) and the agent's shot search all read a shot this way, and all leave a discarded shot out first.
+The counts, the gold standard (the Good shots), what a prediction can be graded on (any counted shot, rated or not: one that is not discarded, quarantined or incomplete), the way back to a version that worked (one with a Good shot) and the agent's shot search all read a shot this way, and all leave a discarded shot out first.
 
 ## Starting a Recipe
 
