@@ -290,7 +290,10 @@ export function useDecideProposal(): UseMutationResult<
             ? "Accepted: version 1 is set."
             : "Version 1 declined, and its proposal declined too"
           : result.version
-            ? `${result.version.version_label} recorded. Nothing was sent to the machine.`
+            ? result.proposal.kind === "rollback"
+              ? // Going back records no version: its answer is the version the Recipe is on again.
+                `The Recipe is on ${result.version.version_label} again.`
+              : `${result.version.version_label} recorded. Nothing was sent to the machine.`
             : "Proposal declined",
       );
     },
@@ -319,6 +322,14 @@ export function useDecideProposal(): UseMutationResult<
         // list the new version joins. An accept that also recorded a grade
         // changes what that grade's card says in its own conversation.
         void invalidateRecipes(queryClient);
+        if (variables.kind === "rollback") {
+          // Going back is the Recipe page's Go back: the profile's active version may have
+          // followed, and the Recipe's live conversation is now the one of the version it went
+          // back to (whose heading says whether it is a dead end).
+          void invalidateBoardWrites(queryClient);
+          void invalidateChatThreads(queryClient);
+          void invalidateChatTranscripts(queryClient);
+        }
         if (
           variables.recordsOutcome &&
           variables.threadId !== null &&

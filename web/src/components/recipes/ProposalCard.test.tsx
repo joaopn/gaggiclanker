@@ -10,7 +10,12 @@ import {
 } from "@/components/recipes/ProposalCard";
 import { SyncOwnerProvider } from "@/components/sync/SyncOwner";
 import { draft, draftProfile, proProfile, standing } from "@/test/draftFixtures";
-import { designProposal, outcomeProposal, proposal } from "@/test/recipesFixtures";
+import {
+  designProposal,
+  outcomeProposal,
+  proposal,
+  rollbackProposal,
+} from "@/test/recipesFixtures";
 import { renderWithQueryClient, setupUser } from "@/test/renderWithQueryClient";
 
 const {
@@ -1100,6 +1105,86 @@ describe("ProposalCard, a change, after this feature", () => {
     await user.click(screen.getByRole("button", { name: /Accept/ }));
 
     expect(await screen.findByTestId("proposal-decided")).toHaveTextContent("Accepted as v3");
+  });
+});
+
+/**
+ * Going back to an earlier version: the agent's way back instead of a new version that repeats
+ * an old one. It writes no version, so it has no prediction and no major or minor, and once
+ * accepted it sends the person to the conversation of the version the Recipe is on again.
+ */
+describe("ProposalCard, going back to an earlier version", () => {
+  it("names the version, gives the reason and what changes back, and accepts as going back", () => {
+    renderWithQueryClient(<ProposalCard recipeId={3} proposal={rollbackProposal()} />);
+
+    const card = screen.getByTestId("proposal-card");
+    expect(card).toHaveAttribute("data-kind", "rollback");
+    expect(card).toHaveTextContent("Go back to v1.1");
+    expect(card).toHaveTextContent(
+      "v1.1 was the sweetest cup; the finer grind since only added bitterness.",
+    );
+    expect(card).toHaveTextContent("What changes back");
+    const line = within(screen.getByTestId("proposal-changes")).getByText("Grind")
+      .parentElement as HTMLElement;
+    expect(line).toHaveAttribute("data-field", "grind_setting");
+    expect(within(line).getByText("20")).toHaveClass("line-through");
+    expect(within(line).getByText("22")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go back to v1.1" })).toBeInTheDocument();
+    expect(screen.queryByTestId("proposal-prediction")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(card).not.toHaveTextContent("v2.1");
+  });
+
+  it("says which profile version it makes active again only when one would move", () => {
+    const { unmount } = renderWithQueryClient(
+      <ProposalCard recipeId={3} proposal={rollbackProposal()} />,
+    );
+    expect(screen.queryByTestId("proposal-activates")).not.toBeInTheDocument();
+    unmount();
+
+    renderWithQueryClient(
+      <ProposalCard
+        recipeId={3}
+        proposal={rollbackProposal({
+          activates_profile_name: "9 Bar Espresso",
+          activates_profile_version_id: 7,
+          activates_profile_version_label: "v1.1",
+        })}
+      />,
+    );
+    expect(screen.getByTestId("proposal-activates")).toHaveTextContent(
+      "Also makes 9 Bar Espresso v1.1 active again: the machine gets it at the next sync with Writes on.",
+    );
+  });
+
+  it("tells the agent it is going back, and then links to that version's conversation", async () => {
+    const user = setupUser();
+    const tell = vi.fn();
+    acceptRecipeProposal.mockResolvedValue({
+      proposal: rollbackProposal({
+        status: "accepted",
+        decided_at: "2026-03-02T09:00:00.000Z",
+      }),
+      version: { version_label: "v1.1" },
+    });
+    renderWithQueryClient(
+      <TellAgentContext.Provider value={tell}>
+        <ProposalCard recipeId={3} proposal={rollbackProposal()} />
+      </TellAgentContext.Provider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Go back to v1.1" }));
+
+    // No "Major change" box, so nothing about major is sent.
+    expect(acceptRecipeProposal).toHaveBeenCalledWith(3, 15);
+    await waitFor(() => expect(tell).toHaveBeenCalledWith("Accepted: going back to v1.1."));
+    expect(tell).toHaveBeenCalledTimes(1);
+    const decided = await screen.findByTestId("proposal-decided");
+    expect(decided).toHaveTextContent("The Recipe is on v1.1 again.");
+    expect(within(decided).getByRole("link", { name: "Chat about v1.1" })).toHaveAttribute(
+      "href",
+      "/chat?recipe=3&version=21",
+    );
   });
 });
 

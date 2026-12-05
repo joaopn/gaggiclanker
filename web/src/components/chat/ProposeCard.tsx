@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Undo2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ChatInsightCard } from "@/components/chat/ChatInsightCard";
@@ -38,6 +39,7 @@ export type Proposal = {
   kind:
     | "recipe_version"
     | "initial_recipe"
+    | "rollback"
     | "draft"
     | "insight"
     | "insight_deletion"
@@ -49,7 +51,7 @@ export type Proposal = {
   detail: string;
   href: string;
   icon: LucideIcon;
-  /** A proposed Recipe change or first recipe: which Recipe, and which row on it. */
+  /** A proposed Recipe change, first recipe or going back: which Recipe, and which row on it. */
   recipeId?: number;
   proposalId?: number;
   /** A proposed insight: which, and what it says until the live row is read. */
@@ -146,6 +148,23 @@ export function proposalFrom(entry: TraceEntry): Proposal | null {
       proposalId: Number(proposalId),
       // The name the agent gave the profile, to say "proposed as" if the person renames it.
       proposedAs: versionFields.profile_label ? String(versionFields.profile_label) : null,
+    };
+  }
+
+  if (name === "propose_rollback") {
+    const proposalId = output.proposal_id;
+    const recipeId = recipeIdOf(output);
+    if (proposalId === undefined || recipeId === undefined) return null;
+    return {
+      kind: "rollback",
+      // The same live card as a change, read back from the Recipe's proposals:
+      // this is only what shows until that read lands.
+      label: `Go back to ${String(output.to_version ?? "an earlier version")}`,
+      detail: String(output.change_summary || "waiting for you"),
+      href: `/recipes/${String(recipeId)}`,
+      icon: Undo2,
+      recipeId: Number(recipeId),
+      proposalId: Number(proposalId),
     };
   }
 
@@ -302,7 +321,8 @@ export function proposalFrom(entry: TraceEntry): Proposal | null {
 }
 
 /**
- * A proposed Recipe change or first recipe, read back live so the buttons tell the truth.
+ * A proposed Recipe change, first recipe or going back, read back live so the buttons tell the
+ * truth.
  *
  * The tool's own output is a snapshot of the moment it was called, and this
  * card is read again every time the conversation is scrolled to — days later,
@@ -405,7 +425,9 @@ export function ProposeCard({ proposal }: { proposal: Proposal }) {
     );
   }
   if (
-    (proposal.kind === "recipe_version" || proposal.kind === "initial_recipe") &&
+    (proposal.kind === "recipe_version" ||
+      proposal.kind === "initial_recipe" ||
+      proposal.kind === "rollback") &&
     proposal.recipeId &&
     proposal.proposalId
   ) {

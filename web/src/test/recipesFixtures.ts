@@ -600,6 +600,31 @@ export function designProposal(overrides: Partial<RecipeProposal> = {}): RecipeP
   });
 }
 
+/**
+ * Going back from v2 of Recipe 3 to v1.1, waiting: the lines are v1.1 against v2, it writes no
+ * version, and nothing on the profile list moves unless a test says so.
+ */
+export function rollbackProposal(overrides: Partial<RecipeProposal> = {}): RecipeProposal {
+  return proposal({
+    id: 15,
+    kind: "rollback",
+    to_version_id: 21,
+    to_version_label: "v1.1",
+    changes: [
+      { field: "grind_setting", label: "Grind", before: "20", after: "22", from_profile: false },
+    ],
+    changed: [],
+    reason: "v1.1 was the sweetest cup; the finer grind since only added bitterness.",
+    prediction: "",
+    compares_to_version_id: null,
+    compares_to_version_label: null,
+    activates_profile_name: null,
+    activates_profile_version_id: null,
+    activates_profile_version_label: null,
+    ...overrides,
+  });
+}
+
 export function labelCounts(
   overrides: Partial<RecipeVersionDetail["labels"]> = {},
 ): RecipeVersionDetail["labels"] {

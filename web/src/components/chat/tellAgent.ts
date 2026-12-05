@@ -72,6 +72,8 @@ function renamedEnding(turn: string, oldName: string): string {
  * agent answers about the change that was accepted — whether the profile moved
  * is what decides if anything is to be done on the machine.
  *
+ * Going back to an earlier version says which one the Recipe is on again.
+ *
  * A first recipe's accept also approves its new profile under the name on the card; when the
  * person changed that name, the message says what it is now and what the agent proposed.
  */
@@ -87,6 +89,10 @@ export function acceptedMessage(
     if (!renamed) return base;
     const clause = fill(turns.accepted_first_recipe_renamed_clause, { "<name>": renamed.name });
     return renamedEnding(`${base.slice(0, -1)}${clause}.`, renamed.proposedAs);
+  }
+  // Going back writes no version: the answer's version is the one the Recipe is on again.
+  if (decision.proposal.kind === "rollback") {
+    return `Accepted: going back to ${version.version_label}.`;
   }
   const changes = decision.proposal.changes
     .map((change) => `${change.label} ${change.before ?? "not set"} → ${change.after ?? "cleared"}`)

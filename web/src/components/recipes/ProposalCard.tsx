@@ -49,6 +49,12 @@ import { syncUnavailableWhy } from "@/lib/sync";
  * the sync that puts it on the machine): while the draft waits, the profile
  * line is the Name field and the profile's curve, and once it is answered the
  * card says where the profile stands, in the server's words.
+ *
+ * **Going back to an earlier version** (`kind: "rollback"`) writes no version: the
+ * Recipe is on that version again. So it has no prediction, nothing it is compared
+ * to and no major or minor; its lines are what brewing that version again changes,
+ * and once accepted it points at that version's own conversation, where the
+ * person carries on.
  */
 
 export type ProposalCardProps = {
@@ -325,7 +331,36 @@ function draftClosed(error: Error | null): boolean {
   return error instanceof ApiClientError && error.code === "PROPOSAL_DRAFT_CLOSED";
 }
 
+/**
+ * An accepted going-back: the Recipe is on that version again, and the person carries on in that
+ * version's own conversation, through the same open-or-continue link the log uses.
+ */
+function DecidedRollback({ proposal }: { proposal: RecipeProposal }) {
+  const label = proposal.to_version_label ?? "";
+  return (
+    <div className="space-y-1 text-sm" data-testid="proposal-decided">
+      <p>
+        The Recipe is on {label} again.{" "}
+        <span className="text-muted-foreground">on {formatTime(proposal.decided_at ?? null)}</span>
+      </p>
+      {proposal.to_version_id != null ? (
+        <p data-testid="proposal-rollback-chat">
+          <Link
+            to={`/chat?recipe=${proposal.recipe_id}&version=${proposal.to_version_id}`}
+            className="underline underline-offset-2"
+          >
+            Chat about {label}
+          </Link>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function Decided({ proposal }: { proposal: RecipeProposal }) {
+  if (proposal.status === "accepted" && proposal.kind === "rollback") {
+    return <DecidedRollback proposal={proposal} />;
+  }
   if (proposal.status === "accepted") {
     const steps = handSteps(proposal.changes);
     const version = proposal.resulting_version_label ?? "a new version";
@@ -416,6 +451,8 @@ export function ProposalCard({
   const shown = answered ?? proposal;
   const waiting = shown.status === "proposed";
   const design = shown.kind === "design";
+  const rollback = shown.kind === "rollback";
+  const goBackTo = `Go back to ${shown.to_version_label ?? "an earlier version"}`;
   const refusedForDraft =
     design && decide.variables?.proposalId === proposal.id && draftClosed(decide.error);
   const major = majorChoice ?? proposal.suggest_major;
@@ -440,7 +477,13 @@ export function ProposalCard({
   const writesOn = draftWaiting && standing?.writes_enabled === true;
   const willSync = writesOn && configured && connected;
   const noSyncWhy = writesOn ? syncUnavailableWhy(configured, connected) : null;
-  const acceptWords = design ? (willSync ? "Accept and sync" : "Accept") : `Accept as ${resulting}`;
+  const acceptWords = design
+    ? willSync
+      ? "Accept and sync"
+      : "Accept"
+    : rollback
+      ? goBackTo
+      : `Accept as ${resulting}`;
 
   const accept = async () => {
     if (accepting.current || nameBlocked) return;
@@ -455,7 +498,8 @@ export function ProposalCard({
           threadId: proposal.records_outcome?.thread_id ?? proposal.thread_id,
           recordsOutcome: Boolean(proposal.records_outcome),
           // Always said on a change: the box shows an answer, and what is sent is what it shows.
-          ...(design ? {} : { major }),
+          // Going back writes no version, so it has no box.
+          ...(design || rollback ? {} : { major }),
           // The sync reports itself; a first recipe's toast is only the fact that it was accepted.
           quiet: design && willSync,
           // Only for a draft that is still waiting and would be a profile of its own: a name for
@@ -489,13 +533,15 @@ export function ProposalCard({
     >
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-medium text-sm">
-          {design
-            ? waiting
-              ? "Version 1 is waiting for you"
-              : "A version 1 that was proposed"
-            : waiting
-              ? "A change is waiting for you"
-              : "A change that was proposed"}
+          {rollback
+            ? goBackTo
+            : design
+              ? waiting
+                ? "Version 1 is waiting for you"
+                : "A version 1 that was proposed"
+              : waiting
+                ? "A change is waiting for you"
+                : "A change that was proposed"}
         </span>
         <div className="flex items-center gap-2">
           {waiting && !shown.base_is_current ? (
@@ -535,33 +581,38 @@ export function ProposalCard({
           ) : null}
         </>
       ) : proposal.changes.length > 0 ? (
-        <ul className="mb-2 flex flex-wrap gap-2" data-testid="proposal-changes">
-          {drinkFirst(proposal.changes).map((change) => (
-            <li
-              key={change.field}
-              data-field={change.field}
-              className="inline-flex max-w-full items-center gap-1 rounded-md bg-background/70 px-2 py-0.5 text-xs"
-            >
-              {change.field === "drink_notes" ? (
-                <NotesChange change={change} />
-              ) : (
-                <>
-                  <span className="text-muted-foreground">{change.label}</span>
-                  <span className="tabular-nums line-through opacity-60">
-                    {change.before ?? absent(change.from_profile, "before")}
-                  </span>
-                  <ArrowRight className="size-3" aria-hidden="true" />
-                  <span className="font-medium tabular-nums">
-                    {change.after ?? absent(change.from_profile, "after")}
-                  </span>
-                  {change.from_profile ? (
-                    <span className="text-muted-foreground">· from the profile</span>
-                  ) : null}
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+        <>
+          {rollback ? (
+            <p className="mb-1 text-muted-foreground text-xs">What changes back</p>
+          ) : null}
+          <ul className="mb-2 flex flex-wrap gap-2" data-testid="proposal-changes">
+            {drinkFirst(proposal.changes).map((change) => (
+              <li
+                key={change.field}
+                data-field={change.field}
+                className="inline-flex max-w-full items-center gap-1 rounded-md bg-background/70 px-2 py-0.5 text-xs"
+              >
+                {change.field === "drink_notes" ? (
+                  <NotesChange change={change} />
+                ) : (
+                  <>
+                    <span className="text-muted-foreground">{change.label}</span>
+                    <span className="tabular-nums line-through opacity-60">
+                      {change.before ?? absent(change.from_profile, "before")}
+                    </span>
+                    <ArrowRight className="size-3" aria-hidden="true" />
+                    <span className="font-medium tabular-nums">
+                      {change.after ?? absent(change.from_profile, "after")}
+                    </span>
+                    {change.from_profile ? (
+                      <span className="text-muted-foreground">· from the profile</span>
+                    ) : null}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
 
       {proposal.reason ? (
@@ -573,7 +624,7 @@ export function ProposalCard({
       {/* No prediction on a first recipe: a version 1 is the baseline later
           versions are predicted against, and "compared to nothing" would be
           a line saying so at length. */}
-      {design ? null : (
+      {design || rollback ? null : (
         <p className="mb-2 text-sm" data-testid="proposal-prediction">
           <span className="text-muted-foreground text-xs">
             Prediction
@@ -585,6 +636,15 @@ export function ProposalCard({
           {proposal.prediction}
         </p>
       )}
+
+      {/* Going back takes the profile with it: the version it goes back to may brew another
+          version of the Recipe's profile than the active one. */}
+      {waiting && rollback && shown.activates_profile_name ? (
+        <p className="mb-2 text-sm" data-testid="proposal-activates">
+          Also makes {shown.activates_profile_name} {shown.activates_profile_version_label} active
+          again: the machine gets it at the next sync with Writes on.
+        </p>
+      ) : null}
 
       {/* One click when the grade and the next version come together: the
           agent's grade of the version this change was made to is waiting, and
@@ -611,7 +671,7 @@ export function ProposalCard({
         <>
           {/* A first recipe fills version 1 whichever way, so it is no major or
               minor of anything; an unreadable change has nothing to name. */}
-          {!design && proposal.readable ? (
+          {!design && !rollback && proposal.readable ? (
             <div className="mb-2">
               <MajorChoice
                 checked={major}
@@ -738,21 +798,25 @@ export function ProposalCard({
             </p>
           ) : null}
 
-          <p className="mt-2 text-muted-foreground text-xs">
-            {!proposal.readable
-              ? "The change stored with this one is damaged and cannot be read, so there is nothing to accept. Decline it and ask in the conversation again."
-              : design
-                ? draftWaiting
-                  ? `Accepting makes this the Recipe's version 1 and approves its profile, which is switched on. ${
-                      !writesOn
-                        ? "Writes are off (top bar), so the profile goes to the machine at the first sync after you turn them on"
-                        : willSync
-                          ? "It also starts a sync"
-                          : (noSyncWhy ?? "")
-                    }; you select it on the machine yourself.`
-                  : "Accepting makes this the Recipe's version 1, with the profile as it stands."
-                : acceptHint(proposal.changes)}
-          </p>
+          {/* Going back records no new version, so the change's hint does not fit it: the
+              lines above say what it does. */}
+          {rollback && proposal.readable ? null : (
+            <p className="mt-2 text-muted-foreground text-xs">
+              {!proposal.readable
+                ? "The change stored with this one is damaged and cannot be read, so there is nothing to accept. Decline it and ask in the conversation again."
+                : design
+                  ? draftWaiting
+                    ? `Accepting makes this the Recipe's version 1 and approves its profile, which is switched on. ${
+                        !writesOn
+                          ? "Writes are off (top bar), so the profile goes to the machine at the first sync after you turn them on"
+                          : willSync
+                            ? "It also starts a sync"
+                            : (noSyncWhy ?? "")
+                      }; you select it on the machine yourself.`
+                    : "Accepting makes this the Recipe's version 1, with the profile as it stands."
+                  : acceptHint(proposal.changes)}
+            </p>
+          )}
         </>
       ) : design ? (
         <DecidedDesign proposal={shown} proposedAs={renamedFrom ?? proposedProfileAs} />
