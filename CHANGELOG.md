@@ -13,6 +13,14 @@ database.
 
 ## [Unreleased]
 
+### A version can be graded on its curves before any shot is rated
+
+- A version with a prediction can now be graded as soon as it has a shot that counts (not discarded, quarantined or incomplete), rated or not. You no longer have to give a shot stars you have not decided on just so a grade goes through.
+- In a Recipe's chat, the agent still asks you to rate the shots first. It grades without the stars when you have told it how the shot went or asked it to grade, or when the curves are clearly wrong, and its grade says it rests on the curves only.
+- On the Recipe page, **Record the outcome** is available once the version has a shot, with the line "No shot is rated yet: this outcome will rest on the curves only." An outcome recorded that way reads "on the curves only, no shot rated". Once you rate a shot, the usual "1 more counted since" line and **Grade again** appear.
+- Each version's `labels` in the Recipe API gain `counted`, and grade cards gain `version_counted_now`. The refusal for a version with nothing to grade is now `NO_SHOT_TO_GRADE` (was `NOTHING_TO_GRADE`).
+- No database change.
+
 ### New Recipe is one compact window
 
 - The New Recipe window no longer shows one long form with two folded sections. The top is shared: the bean and the grinder, a "Will be called …" line with **Rename**, the drink as one line of badges, and a folded **Optional** holding the drink notes and your usual espresso grind (it shows what you filled while closed). Below it, **How do you want to start?** offers **Conversation**, **Suggestions** (both marked AI) and **Manual**; picking one opens its part, picking it again folds it, picking another swaps. What you typed stays when you swap, and a suggestion run you asked for is still there when you reopen Suggestions.
