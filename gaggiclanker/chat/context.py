@@ -574,6 +574,17 @@ async def _proposal_block(
     """
     proposals = RecipeProposalsRepository(db)
     waiting = await proposals.waiting(recipe_id)
+    if waiting is not None and waiting.kind == "rollback":
+        target = await _rollback_target_label(proposals, waiting)
+        return [
+            "A PROPOSAL IS WAITING FOR THE PERSON",
+            f"It goes back to {target}. Reason: {_quote(waiting.reason)}",
+            "It has changed nothing: the Recipe is still on "
+            f"{waiting.base_version_label} until they accept it. Accepting writes no version: the "
+            f"Recipe is on {target} again, with its own shots, and the person carries on in that "
+            "version's conversation. Talk about this one — do not propose another change while "
+            "it waits.",
+        ]
     if waiting is not None:
         return [
             "A PROPOSAL IS WAITING FOR THE PERSON",
@@ -597,12 +608,27 @@ async def _proposal_block(
         ]
     if last.kind == "design":
         return ["THE LAST PROPOSAL", await _design_line(proposals, last)]
+    if last.kind == "rollback":
+        target = await _rollback_target_label(proposals, last)
+        return [
+            "THE LAST PROPOSAL",
+            f"It proposed going back to {target}. Reason: {_quote(last.reason)}",
+            f"They accepted it: the Recipe went back to {target}, and no version was written."
+            if last.status == "accepted"
+            else _decided_line(last, current),
+        ]
     return [
         "THE LAST PROPOSAL",
         f"It proposed changing {await _proposal_change(proposals, last, profile_labels)}. "
         f"Reason: {_quote(last.reason)} {_proposal_prediction(last)}",
         _decided_line(last, current),
     ]
+
+
+async def _rollback_target_label(proposals: RecipeProposalsRepository, row: Any) -> str:
+    """The name of the version a rollback card goes back to, or what is left to say."""
+    target = await proposals.rollback_target(row)
+    return target.version_label if target is not None else "a version that cannot be read"
 
 
 async def _design_line(proposals: RecipeProposalsRepository, row: Any) -> str:

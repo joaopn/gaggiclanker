@@ -47,6 +47,7 @@ from gaggiclanker.db.repos.recipe_proposals import RecipeProposalsRepository
 from gaggiclanker.db.repos.recipes import RecipesRepository
 from gaggiclanker.db.repos.signature_requests import SignatureRequestsRepository
 from gaggiclanker.db.repos.signatures import SignatureRepository
+from gaggiclanker.drafts.board import BoardService
 from gaggiclanker.signatures.change_requests import SignatureRequestService
 from gaggiclanker.signatures.service import SignatureService
 from gaggiclanker.tools.registry import registry
@@ -117,6 +118,9 @@ DECIDING = (
     "stale_naming",
     "stale_where",
     "stale_for_drafts",
+    # Going back on a Recipe as the agent's card asked: the revert a person's Accept runs inside
+    # the accept's transaction. A tool proposes it (`propose_rollback`) and reaches nothing more.
+    "revert_in_transaction",
     # The service's repository: a tool reads through `SignatureService` methods only, so
     # `service.repo.add(...)` (the one write with no name of its own) is out of reach too.
     "repo",
@@ -248,6 +252,7 @@ def test_the_two_decisions_are_where_this_file_thinks_they_are() -> None:
     assert callable(SignatureRequestsRepository.mark_stale)
     assert callable(PatternProposalsRepository.approve)
     assert callable(PatternProposalsRepository.dismiss)
+    assert callable(BoardService.revert_in_transaction)
 
 
 def test_the_signature_exception_is_the_named_service_methods_and_nothing_wider() -> None:

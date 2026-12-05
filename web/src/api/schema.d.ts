@@ -2223,6 +2223,13 @@ export interface paths {
          *     left exactly as it is, and version 1 names its version; a name sent for it
          *     is refused. Only a sync a person starts puts the file on the machine.
          *
+         *     A card that **goes back** to an earlier version does exactly what the Recipe page's "Go back"
+         *     does, in the accept's one transaction: no version is written, the Recipe is on that version
+         *     again with its shots, prediction and outcome, the card's reason is the revert's note, and the
+         *     profile's active version follows (refused as Make active would refuse it, and then nothing
+         *     has moved). The answer's `version` is the version the Recipe is now on. ``major`` means
+         *     nothing there and is ignored.
+         *
          *     The body is optional. ``major`` is the card's "Major change" box; left
          *     out, it is a minor, never the agent's suggestion.
          */
@@ -7880,7 +7887,7 @@ export interface components {
             note: string;
         };
         /** @enum {string} */
-        ProposalKind: "change" | "design";
+        ProposalKind: "change" | "design" | "rollback";
         /** @enum {string} */
         ProposalStatus: "proposed" | "accepted" | "declined" | "stale";
         /**
@@ -8130,6 +8137,12 @@ export interface components {
          *     stays inside the repository and `changes` comes out.
          */
         RecipeProposalDetail: {
+            /** Activates Profile Name */
+            activates_profile_name?: string | null;
+            /** Activates Profile Version Id */
+            activates_profile_version_id?: number | null;
+            /** Activates Profile Version Label */
+            activates_profile_version_label?: string | null;
             /**
              * Base Is Current
              * @default true
@@ -8219,6 +8232,10 @@ export interface components {
             suggest_major: boolean;
             /** Thread Id */
             thread_id?: number | null;
+            /** To Version Id */
+            to_version_id?: number | null;
+            /** To Version Label */
+            to_version_label?: string | null;
         };
         /**
          * RecipeProposalListData

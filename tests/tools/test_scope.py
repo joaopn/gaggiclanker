@@ -45,6 +45,7 @@ def test_a_recipe_conversation_has_exactly_these_tools() -> None:
             "propose_insight_deletion",
             "propose_outcome",
             "propose_recipe_version",
+            "propose_rollback",
             "propose_signature",
             "propose_signature_override",
             "record_insight",

@@ -81,6 +81,7 @@ RECIPE_TOOLS: frozenset[str] = frozenset(
         "propose_insight_deletion",
         "propose_outcome",
         "propose_recipe_version",
+        "propose_rollback",
         "propose_signature",
         "propose_signature_override",
         "record_insight",

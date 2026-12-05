@@ -56,13 +56,21 @@ from gaggiclanker.db.repos.profile_board import ProfileBoardRepository
 from gaggiclanker.db.repos.profile_drafts import ProfileDraftsRepository
 from gaggiclanker.db.repos.profiles import ProfilesRepository, stored_document
 from gaggiclanker.db.repos.recipe_proposals import (
+    ROLLBACK_REASON_MIN,
     ProposalWrite,
     ProposalWriteResult,
+    RecipeProposalRow,
     RecipeProposalsRepository,
+    RollbackPatch,
     change_groups,
     changed_names,
 )
-from gaggiclanker.db.repos.recipes import RecipesRepository, RecipeVersionPatch, version_changes
+from gaggiclanker.db.repos.recipes import (
+    RecipesRepository,
+    RecipeVersionPatch,
+    RecipeVersionRow,
+    version_changes,
+)
 from gaggiclanker.db.repos.version_names import named_dump, next_names
 from gaggiclanker.domain.automatic_turns import is_automatic_turn
 from gaggiclanker.domain.drinks import Drink
@@ -77,6 +85,7 @@ from gaggiclanker.domain.vocab import (
     ShotLabel,
     outcome_label,
 )
+from gaggiclanker.drafts.activation import Activation
 from gaggiclanker.infra.errors import Unprocessable
 from gaggiclanker.knowledge.service import KnowledgeService
 from gaggiclanker.shotinfo.catalogue import ITEMS, ShotTier, Tier, effective_tiers
@@ -1591,6 +1600,206 @@ async def propose_recipe_version(
     )
 
 
+async def _what_waits(
+    recipes: RecipesRepository, waiting: RecipeProposalRow, *, predicting: bool = True
+) -> str:
+    """What the proposal already waiting does, for the refusal that points the agent at it."""
+    if waiting.kind == "rollback":
+        target = (
+            None
+            if waiting.to_version_id is None
+            else await recipes.version_of_recipe(waiting.recipe_id, waiting.to_version_id)
+        )
+        name = target.version_label if target is not None else "an earlier version"
+        return f"it goes back to {name} — “{waiting.reason}”"
+    words = f"it changes {_and(waiting.changed)} — “{waiting.reason}”"
+    return f"{words} — predicting “{waiting.prediction}”" if predicting else words
+
+
+class ProposeRollbackInput(_Model):
+    to_version: str = Field(
+        min_length=1,
+        max_length=20,
+        description=(
+            "The earlier version of this Recipe to go back to, by the name the record gives it: "
+            "'v1.1' or '1.1' ('2' is v2)."
+        ),
+    )
+    reason: str = Field(
+        default="",
+        max_length=500,
+        description=(
+            f"Why go back, in at least {ROLLBACK_REASON_MIN} characters: what that version did "
+            "that the versions since have not. It becomes the note of the revert, which the "
+            "conversation of the version gone back to reads."
+        ),
+    )
+
+
+class ProposeRollbackOutput(_Model):
+    """What is now waiting, and the plain statement that nothing has moved."""
+
+    proposal_id: int
+    recipe_id: int
+    status: str = "proposed"
+    #: The version it goes back to, "v1.1", and the one it was proposed on.
+    to_version: str
+    from_version: str
+    #: What brewing it again changes against the version the Recipe is on: "Grind 21 → 22".
+    change_summary: str = ""
+    #: The profile version accepting also makes active again, "<profile> v1.1", when it differs
+    #: from the profile's active one.
+    makes_active: str | None = None
+    #: Whether accepting also records the grade you proposed for the version being left.
+    records_grade: bool = False
+    note: str = ""
+
+
+@tool(
+    "propose_rollback",
+    permission="propose",
+    description=(
+        "Propose going back to an earlier version of this Recipe, for the person to accept or "
+        "decline on a card. It writes nothing until they accept. Going back writes no version: "
+        "the Recipe is on that version again, with its own shots, prediction and outcome, and "
+        "the person continues in that version's conversation. It is the way back when the next "
+        "step is an earlier version; never propose a new version that repeats one. A reason is "
+        "required. While this version's outcome is open, propose its grade first with "
+        "propose_outcome in the same answer: accepting the rollback records it. It is refused "
+        "while another proposal is already waiting."
+    ),
+)
+async def propose_rollback(ctx: ToolContext, args: ProposeRollbackInput) -> ProposeRollbackOutput:
+    """Write down going back to an earlier version; the person decides.
+
+    Every refusal is a sentence of its own, as for a change, and the profile check is the one
+    the person's revert runs (:class:`~gaggiclanker.drafts.activation.Activation`), so a card
+    is never offered that their Accept would refuse.
+    """
+    if ctx.scope.designing:
+        raise ValueError(ROLLBACK_WHILE_DESIGNING)
+    recipe_id = _resolve_recipe(ctx, None)
+    recipes = RecipesRepository(ctx.db)
+    parsed = parse_version_label(args.to_version)
+    target = None if parsed is None else await recipes.version_named(recipe_id, *parsed)
+    if target is None:
+        names = [version.version_label for version in reversed(await recipes.versions(recipe_id))]
+        raise ValueError(
+            f"This Recipe has no version called {args.to_version!r}. Its versions are "
+            f"{', '.join(names)}; name the one to go back to as 'v1.1' or '1.1'."
+        )
+    reason = args.reason.strip()
+    if len(reason) < ROLLBACK_REASON_MIN:
+        raise ValueError(
+            "Going back cannot be proposed without a reason: say in at least "
+            f"{ROLLBACK_REASON_MIN} characters what {target.version_label} did that the "
+            "versions since have not. It becomes the note of the revert, which the "
+            "conversation of that version reads."
+        )
+    refusal = await Activation(ctx.db, ctx.settings).revert_refusal(
+        recipe_id, target.profile_version_id
+    )
+    if refusal is not None:
+        raise ValueError(
+            f"Going back to {target.version_label} would make the profile version it brews "
+            f"active again, and that cannot be done: {refusal} Nothing was proposed; tell the "
+            "person why, in these words."
+        )
+
+    proposals = RecipeProposalsRepository(ctx.db)
+    result = await proposals.create(
+        recipe_id,
+        ProposalWrite(
+            kind="rollback",
+            rollback=RollbackPatch(to_version_id=target.id),
+            reason=reason,
+            thread_id=ctx.thread_id,
+        ),
+    )
+    if result.refused is not None:
+        raise ValueError(await _rollback_refusal(recipes, recipe_id, target, result))
+    stored = result.proposal
+    assert stored is not None  # a result with no refusal carries the row
+
+    base = await recipes.get_version(stored.base_version_id)
+    assert base is not None  # just proposed against it
+    summary = "; ".join(
+        f"{change.label} {change.before or 'not set'} → {change.after or 'cleared'}"
+        for change in version_changes(target, base)
+    )
+    activates = await proposals.rollback_activates(stored)
+    records_grade = await proposals.records_a_grade(stored)
+    note = (
+        "Nothing has changed yet. This is waiting for the person: the Recipe is still on "
+        f"{base.version_label}, and it goes back to {target.version_label} only if they accept "
+        f"it. Going back writes no version: the Recipe is on {target.version_label} again, with "
+        "its own shots, prediction and outcome, and the person carries on in "
+        f"{target.version_label}'s conversation. Tell them what you are proposing and why. If "
+        "they decline it, that is information about what they want — not a reason to propose "
+        "it again."
+    )
+    if records_grade:
+        note += f" Accepting it also records the grade you proposed for {base.version_label}."
+    if activates is not None:
+        note += (
+            f" Accepting it also makes {activates.profile_name} {activates.version_label} "
+            "active again on the profile list, as the person's own Go back does; a sync with "
+            "writes on puts it on the machine."
+        )
+    return ProposeRollbackOutput(
+        proposal_id=stored.id,
+        recipe_id=recipe_id,
+        status=stored.status,
+        to_version=target.version_label,
+        from_version=base.version_label,
+        change_summary=summary,
+        makes_active=None
+        if activates is None
+        else f"{activates.profile_name} {activates.version_label}",
+        records_grade=records_grade,
+        note=note,
+    )
+
+
+#: Why a Recipe being designed has nothing to go back to.
+ROLLBACK_WHILE_DESIGNING = (
+    "This Recipe is being designed: its version 1 does not exist yet, so there is no earlier "
+    "version to go back to. propose_initial_recipe is how version 1 is proposed."
+)
+
+
+async def _rollback_refusal(
+    recipes: RecipesRepository,
+    recipe_id: int,
+    target: RecipeVersionRow,
+    result: ProposalWriteResult,
+) -> str:
+    """The sentence a refused rollback comes back as: its own where going back differs from a
+    change, the change's where it is the same rule."""
+    if result.refused == "designing":
+        return ROLLBACK_WHILE_DESIGNING
+    if result.refused == "bad_target":
+        names = [version.version_label for version in reversed(await recipes.versions(recipe_id))]
+        return (
+            f"That is not a version of this Recipe. Its versions are {', '.join(names)}; name "
+            "the one to go back to as 'v1.1' or '1.1'."
+        )
+    if result.refused == "target_is_current":
+        return (
+            f"The Recipe is on {target.version_label} already, so there is nothing to go back "
+            "to. Name an earlier version, or propose a change to this one."
+        )
+    if result.refused == "outcome_open":
+        current = await recipes.current_version(recipe_id)
+        number = current.version_label if current is not None else "this version"
+        return (
+            f"{number}'s prediction has not been graded yet, and going back would leave it open. "
+            "Propose its outcome first (propose_outcome) and then propose going back in the "
+            "same answer: accepting the rollback records the grade."
+        )
+    return await _proposal_refusal(recipes, recipe_id, result)
+
+
 def _and(parts: list[str]) -> str:
     """ "the dose and the grind", "the dose, the grind and the profile"."""
     if len(parts) < 2:
@@ -1608,12 +1817,10 @@ async def _proposal_refusal(
     is doing, never for what another one is.
     """
     if result.refused == "already_waiting" and result.waiting is not None:
-        waiting = result.waiting
         return (
-            f"A proposal is already waiting for the person on this Recipe: it changes "
-            f"{_and(waiting.changed)} — “{waiting.reason}” — predicting "
-            f"“{waiting.prediction}”. Talk about that one instead of stacking "
-            "another beside it. They accept or decline it on the Recipe page."
+            f"A proposal is already waiting for the person on this Recipe: "
+            f"{await _what_waits(recipes, result.waiting)}. Talk about that one instead of "
+            "stacking another beside it. They accept or decline it on the Recipe page."
         )
     if result.refused == "outcome_open":
         current = await recipes.current_version(recipe_id)
@@ -2551,8 +2758,8 @@ async def _draft_experiment(
     waiting = await RecipeProposalsRepository(ctx.db).waiting(recipe_id)
     if waiting is not None:
         raise ValueError(
-            f"A proposal is already waiting for the person on this Recipe: it changes "
-            f"{_and(waiting.changed)} — “{waiting.reason}”. Talk about that one "
+            f"A proposal is already waiting for the person on this Recipe: "
+            f"{await _what_waits(recipes, waiting, predicting=False)}. Talk about that one "
             "instead of putting a second change beside it. They accept or decline it on the "
             "Recipe page."
         )

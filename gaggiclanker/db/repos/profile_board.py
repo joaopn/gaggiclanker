@@ -196,6 +196,32 @@ class ProfileBoardRepository(Repository):
         row = await self.db.fetch_one("SELECT * FROM profile_board WHERE id = ?", (row_id,))
         return self.to_model(BoardRow, row)
 
+    async def live_row_of_recipe(self, recipe_id: int) -> BoardRow | None:
+        """The live profile a Recipe brews: ``None`` for a Recipe with no profile (a design, an
+        old Recipe that never named one) and for one whose profile was deleted from the list.
+
+        The one answer to "whose active version does going back on this Recipe move", read by
+        the revert, by the check a proposed revert runs and by the card that describes it.
+        """
+        board_id = await self.db.fetch_value(
+            "SELECT board_id FROM recipes WHERE id = ?", (recipe_id,)
+        )
+        if board_id is None:
+            return None
+        row = await self.get(int(board_id))
+        return None if row is None or row.deleted_at is not None else row
+
+    async def moved_by_revert(
+        self, recipe_id: int, profile_version_id: int | None
+    ) -> BoardRow | None:
+        """The profile whose active version going back to a Recipe version that brews
+        ``profile_version_id`` would change: the Recipe's live profile, when that version is not
+        already its active one. ``None`` when nothing on the list moves."""
+        if profile_version_id is None:
+            return None
+        row = await self.live_row_of_recipe(recipe_id)
+        return None if row is None or row.current_version_id == profile_version_id else row
+
     async def find_deleted_with_file(self, content_hash: str, name: str) -> BoardRow | None:
         """A deleted app row called ``name`` whose active version has this brew and whose
         machine file the pull has not dealt with.

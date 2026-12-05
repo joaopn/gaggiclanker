@@ -37,6 +37,12 @@ properties true.
   :meth:`~gaggiclanker.db.repos.recipes.RecipesRepository.append_version` rather than
   ``add_version``: this connection's ``transaction()`` refuses to nest.
 
+**Going back is a card too.** A `rollback` proposal names an earlier version of the Recipe
+instead of a patch. Accepting it writes no version: it does exactly what the person's "Go back"
+does (:meth:`~gaggiclanker.drafts.board.BoardService.revert_in_transaction`, handed in by the
+route because it lives above this repository), in this transaction, and the reason becomes the
+revert's note.
+
 **Nothing here is reachable from a tool.** Accept and decline are routes a
 person presses. There is no propose-class tool that calls them, no timer, no
 background task, and ``tests/tools/test_no_proposal_is_accepted_by_a_tool.py``
@@ -65,7 +71,7 @@ from gaggiclanker.db.connection import Database
 from gaggiclanker.db.repos.base import utc_now
 from gaggiclanker.db.repos.outcome_proposals import OutcomeProposalRow, OutcomeProposalsRepository
 from gaggiclanker.db.repos.pins import PinsRepository
-from gaggiclanker.db.repos.profile_board import BoardRow
+from gaggiclanker.db.repos.profile_board import BoardRow, ProfileBoardRepository
 from gaggiclanker.db.repos.profile_drafts import ProfileDraftsRepository
 from gaggiclanker.db.repos.profiles import version_name_sql
 from gaggiclanker.db.repos.recipes import (
@@ -74,7 +80,9 @@ from gaggiclanker.db.repos.recipes import (
     RecipesRepository,
     RecipeVersionPatch,
     RecipeVersionRow,
+    RollbackWrite,
     VersionRefused,
+    VersionWriteResult,
 )
 from gaggiclanker.db.repos.version_names import NextNames, label_sql, next_names
 from gaggiclanker.db.repository import Repository
@@ -84,6 +92,7 @@ log = structlog.get_logger(__name__)
 __all__ = [
     "DRINK_MAJOR_REASON",
     "PROPOSAL_STATUSES",
+    "ROLLBACK_REASON_MIN",
     "ProposalKind",
     "ProposalRefusal",
     "ProposalStatus",
@@ -92,6 +101,9 @@ __all__ = [
     "PutProfile",
     "RecipeProposalRow",
     "RecipeProposalsRepository",
+    "Revert",
+    "RollbackActivates",
+    "RollbackPatch",
     "change_groups",
     "changed_names",
 ]
@@ -106,10 +118,31 @@ PROPOSAL_STATUSES: tuple[str, ...] = ("proposed", "accepted", "declined", "stale
 #: What a proposal is. A **change** moves one thing on a Recipe that has a recipe,
 #: and owes a prediction. A **design** is the whole first recipe of a Recipe being
 #: designed — a profile draft of its own plus grind, dose and yield — and owes
-#: none, because a version 1 is a baseline and not a change to anything. Checked
-#: here rather than by a CHECK on the column: see `recipe_version_proposals.kind` in
-#: `db/schema.sql`.
-type ProposalKind = Literal["change", "design"]
+#: none, because a version 1 is a baseline and not a change to anything. A
+#: **rollback** goes back to an earlier version of the Recipe: it writes no version,
+#: predicts nothing (the version it goes back to has its own record) and owes a
+#: reason, which becomes the revert's note. Checked here rather than by a CHECK on
+#: the column: see `recipe_version_proposals.kind` in `db/schema.sql`.
+type ProposalKind = Literal["change", "design", "rollback"]
+
+#: The kinds whose accept leaves the current version behind, so its open outcome stops them
+#: (:meth:`RecipeProposalsRepository.outcome_blocks`) and a waiting grade of it is recorded by
+#: the accept (:meth:`RecipeProposalsRepository.records_a_grade`).
+_LEAVES_THE_VERSION: frozenset[str] = frozenset({"change", "rollback"})
+
+#: How long a rollback's reason must be, at least: it is the revert's note, the line the
+#: conversation of the version gone back to reads, so it has to say why.
+ROLLBACK_REASON_MIN = 20
+
+
+class RollbackPatch(BaseModel):
+    """What a rollback card stores in `patch_json`: the version it goes back to, and nothing
+    else. Validated on the way in and on the way out, like a change's patch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    to_version_id: int
+
 
 #: What counts as **one change**, by the group a recipe field belongs to. The
 #: grind's text and its number are one change because they are one movement of
@@ -193,8 +226,10 @@ class ProposalWrite(BaseModel):
     #: somewhere it was not.
     thread_id: int | None = None
     #: The change, as recipe fields only. Validated here and again on the way
-    #: back out of the database.
-    patch: RecipeVersionPatch
+    #: back out of the database. Empty on a rollback, which changes no field.
+    patch: RecipeVersionPatch = Field(default_factory=RecipeVersionPatch)
+    #: The version a rollback goes back to. Required on a rollback, refused on anything else.
+    rollback: RollbackPatch | None = None
     #: What the agent is trying, which becomes the version's "What are you
     #: trying?" when the proposal is accepted.
     reason: str = Field(min_length=1, max_length=500)
@@ -226,8 +261,29 @@ class ProposalWrite(BaseModel):
         """A change owes a prediction; a design owes a draft and predicts nothing.
 
         Stated on the model so both halves hold for every caller, not only the
-        tool that happens to build the row today.
+        tool that happens to build the row today. A rollback owes its target and a reason
+        long enough to be the revert's note, and carries nothing else.
         """
+        if self.kind == "rollback":
+            if self.rollback is None:
+                raise ValueError("going back names the version it goes back to")
+            if len(self.reason.strip()) < ROLLBACK_REASON_MIN:
+                raise ValueError(
+                    f"going back needs a reason of at least {ROLLBACK_REASON_MIN} characters"
+                )
+            if (
+                self.patch.model_fields_set
+                or self.prediction
+                or self.combined_reason
+                or "compares_to_version_id" in self.model_fields_set
+                or self.draft_id is not None
+                or self.suggest_major
+                or self.major_reason
+            ):
+                raise ValueError("going back writes no version, so it carries nothing but a reason")
+            return self
+        if self.rollback is not None:
+            raise ValueError("only going back names a version to go back to")
         if self.kind == "change":
             if not self.prediction:
                 raise ValueError("a proposed change needs a prediction")
@@ -251,7 +307,7 @@ class RecipeProposalRow(BaseModel):
     id: int
     recipe_id: int
     #: `change` for the ordinary one-change proposal, `design` for the initial
-    #: recipe of a Recipe being designed.
+    #: recipe of a Recipe being designed, `rollback` for going back to an earlier version.
     kind: ProposalKind = "change"
     #: The profile draft an initial recipe carries. Empty on a change.
     draft_id: int | None = None
@@ -266,6 +322,10 @@ class RecipeProposalRow(BaseModel):
     #: it costs instead is the change: a proposal nobody can read is shown as
     #: one, refused by Accept, and still declinable.
     patch: RecipeVersionPatch | None = Field(default=None, validation_alias="patch_json")
+    #: A rollback's stored target, read from the same column (a rollback has no patch). ``None``
+    #: on every other kind, and on a rollback whose stored JSON cannot be read, which is then
+    #: served as unreadable exactly as a damaged change is.
+    rollback: RollbackPatch | None = Field(default=None, validation_alias="rollback_json")
     reason: str = ""
     prediction: str = ""
     compares_to_version_id: int | None = None
@@ -285,6 +345,28 @@ class RecipeProposalRow(BaseModel):
     #: *now*: a proposal made this morning is stale the moment somebody records
     #: a version by hand, without anything about the proposal changing.
     base_is_current: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rollback_reads_its_own_model(cls, data: Any) -> Any:
+        """A rollback's `patch_json` is a :class:`RollbackPatch`, never a recipe patch."""
+        if isinstance(data, dict) and data.get("kind") == "rollback" and "patch_json" in data:
+            data = dict(data)
+            data["rollback_json"] = data.pop("patch_json")
+        return data
+
+    @field_validator("rollback", mode="before")
+    @classmethod
+    def _decode_rollback(cls, value: Any) -> Any:
+        """The stored JSON, back as the version to go back to; ``None`` and a log line when it
+        cannot be read (see :meth:`_decode_patch`)."""
+        if not isinstance(value, str):
+            return value
+        try:
+            return RollbackPatch.model_validate_json(value)
+        except ValidationError:
+            log.warning("recipe_proposal_patch_unreadable", reason="not a rollback")
+            return None
 
     @field_validator("patch", mode="before")
     @classmethod
@@ -315,7 +397,14 @@ class RecipeProposalRow(BaseModel):
     @property
     def readable(self) -> bool:
         """Whether the change itself survived the round trip through the row."""
+        if self.kind == "rollback":
+            return self.rollback is not None
         return self.patch is not None
+
+    @property
+    def to_version_id(self) -> int | None:
+        """The version a rollback goes back to; ``None`` on any other kind or an unreadable one."""
+        return None if self.rollback is None else self.rollback.to_version_id
 
     @property
     def changed(self) -> list[str]:
@@ -346,7 +435,18 @@ type ProposalRefusal = Literal[
     "design_has_versions",
     "design_has_shots",
     "profile_is_a_pin",
+    "bad_target",
+    "target_is_current",
 ]
+
+
+class _Undone(Exception):
+    """A refusal found after the accept had written something: raised so the transaction is
+    rolled back, and answered as the refusal it carries."""
+
+    def __init__(self, refused: ProposalRefusal) -> None:
+        super().__init__(refused)
+        self.refused: ProposalRefusal = refused
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,7 +459,7 @@ class ProposalWriteResult:
     an HTTP status for the person and a sentence for the model.
 
     ``version`` is filled only by :meth:`RecipeProposalsRepository.accept`, and it
-    is the version that accepting created.
+    is the version that accepting created, or for a rollback the version the Recipe went back to.
     """
 
     proposal: RecipeProposalRow | None = None
@@ -378,9 +478,25 @@ class ProposalWriteResult:
     profile_draft_id: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class RollbackActivates:
+    """The profile version accepting a rollback also makes active: the profile's name, the
+    version, and the name it goes by (the Recipe version that brews it)."""
+
+    profile_name: str
+    profile_version_id: int
+    version_label: str
+
+
 type PutProfile = Callable[[int], Awaitable[BoardRow | None]]
 """Settles a draft on the profile list inside the transaction already open: the draft id in, the
 profile row it is on out (``None`` when it is on no live profile)."""
+
+type Revert = Callable[[RollbackWrite, int], Awaitable[VersionWriteResult]]
+"""Goes back inside the transaction already open, as the person's "Go back" does (the Recipe's
+pointer, its revert row, its profile's active version): the revert and the id of the card being
+accepted (which it must not stale) in, the version the Recipe is now on out. A refusal to make
+the profile version active raises."""
 
 
 _SELECT = f"""
@@ -590,11 +706,36 @@ class RecipeProposalsRepository(Repository):
         """
         base = await self.recipes.get_version(proposal.base_version_id)
         return (
-            proposal.kind == "change"
+            proposal.kind in _LEAVES_THE_VERSION
             and base is not None
             and base.outcome_state == "open"
             and await self.outcomes.waiting_for_version(base.id) is not None
         )
+
+    async def rollback_activates(self, proposal: RecipeProposalRow) -> RollbackActivates | None:
+        """What accepting this rollback would also make active on the profile list, when it would
+        (the version it goes back to brews another version of the Recipe's profile than the
+        active one); ``None`` when nothing there moves."""
+        target = await self.rollback_target(proposal)
+        if target is None or target.profile_version_id is None:
+            return None
+        row = await ProfileBoardRepository(self.db).moved_by_revert(
+            proposal.recipe_id, target.profile_version_id
+        )
+        if row is None:
+            return None
+        return RollbackActivates(
+            profile_name=row.label,
+            profile_version_id=target.profile_version_id,
+            version_label=target.version_label,
+        )
+
+    async def rollback_target(self, proposal: RecipeProposalRow) -> RecipeVersionRow | None:
+        """The version a rollback goes back to, when it is one of its Recipe's; ``None`` on any
+        other kind and on an unreadable one."""
+        if proposal.to_version_id is None:
+            return None
+        return await self.recipes.version_of_recipe(proposal.recipe_id, proposal.to_version_id)
 
     async def outcome_blocks(self, current: RecipeVersionRow) -> bool:
         """Whether the current version's open outcome stops a new change.
@@ -668,7 +809,7 @@ class RecipeProposalsRepository(Repository):
             replaced = existing if existing is not None and existing.kind == "design" else None
             if existing is not None and replaced is None:
                 return ProposalWriteResult(refused="already_waiting", waiting=existing)
-            if spec.kind == "change" and await self.outcome_blocks(current):
+            if spec.kind in _LEAVES_THE_VERSION and await self.outcome_blocks(current):
                 # Open, and nobody has even proposed how it went. A grade the
                 # agent has proposed and the person has not answered unlocks
                 # the next change, because accepting that change records it.
@@ -684,6 +825,16 @@ class RecipeProposalsRepository(Repository):
                 # here — the same reason `POST /versions` checks only that half.
                 if await self.recipes.version_of_recipe(recipe_id, compares_to) is None:
                     return ProposalWriteResult(refused="bad_compare")
+            if spec.rollback is not None:
+                # What the revert itself refuses, refused here: a version of another Recipe
+                # (or none), and the version the Recipe is already on.
+                target = await self.recipes.version_of_recipe(
+                    recipe_id, spec.rollback.to_version_id
+                )
+                if target is None:
+                    return ProposalWriteResult(refused="bad_target")
+                if target.id == current.id:
+                    return ProposalWriteResult(refused="target_is_current")
             profile_id = spec.patch.profile_version_id
             if "profile_version_id" in spec.patch.model_fields_set and profile_id is not None:
                 known = await self.db.fetch_value(
@@ -744,7 +895,12 @@ class RecipeProposalsRepository(Repository):
                     "recipe_id": recipe_id,
                     "thread_id": spec.thread_id,
                     "base_version_id": current.id,
-                    "patch_json": json.dumps(recipe_patch(spec.patch), sort_keys=True),
+                    "patch_json": json.dumps(
+                        spec.rollback.model_dump(mode="json")
+                        if spec.rollback is not None
+                        else recipe_patch(spec.patch),
+                        sort_keys=True,
+                    ),
                     "reason": spec.reason,
                     "prediction": spec.prediction,
                     "compares_to_version_id": compares_to,
@@ -766,6 +922,7 @@ class RecipeProposalsRepository(Repository):
         *,
         major: bool | None = None,
         put_profile: PutProfile | None = None,
+        revert: Revert | None = None,
     ) -> ProposalWriteResult:
         """Make the proposed change the Recipe's next version. A person's press.
 
@@ -798,8 +955,18 @@ class RecipeProposalsRepository(Repository):
         returns the profile's row, if it has one; version 1 then names the version the draft
         ended on (a put that renames the profile stores a new one). Whatever it raises undoes
         the whole accept.
+
+        A **rollback** goes through ``revert`` instead of an append, and it is required for one
+        (the revert also moves the Recipe's profile, which this repository cannot reach). It
+        writes no version: the Recipe's pointer moves to the card's version, one revert row
+        records the card's reason as its note, and the profile's active version follows, all
+        with the waiting grade of the version being left recorded first while its outcome is
+        open, exactly as a change's accept records it. Any refusal on the way undoes all of
+        it. ``version`` in the result is the version the Recipe went back to, and the card
+        names no resulting version: going back made none.
         """
         now = utc_now()
+        version_id: int | None = None
         try:
             async with self.db.transaction():
                 proposal = await self.get(recipe_id, proposal_id)
@@ -824,12 +991,13 @@ class RecipeProposalsRepository(Repository):
                 # decided; accepting the next version must not overwrite it with
                 # the agent's grade. That grade stays waiting, to be answered on
                 # its own card.
+                leaves = proposal.kind in _LEAVES_THE_VERSION
                 grade = (
                     await self.outcomes.waiting_for_version(current.id)
-                    if proposal.kind == "change" and current.outcome_state == "open"
+                    if leaves and current.outcome_state == "open"
                     else None
                 )
-                if proposal.kind == "change" and current.outcome_state == "open" and grade is None:
+                if leaves and current.outcome_state == "open" and grade is None:
                     return ProposalWriteResult(refused="outcome_open", proposal=proposal)
                 if proposal.kind == "design" and not await self._draft_still_stands(proposal):
                     # The twin of `bad_draft` at create: the card's profile was
@@ -837,7 +1005,7 @@ class RecipeProposalsRepository(Repository):
                     # version 1 naming a profile nobody will ever approve would
                     # be a recipe that cannot be brewed.
                     return ProposalWriteResult(refused="draft_closed", proposal=proposal)
-                if proposal.patch is None:
+                if not proposal.readable:
                     # The stored change cannot be read, so there is nothing to
                     # apply. Refused rather than applied as "no fields changed",
                     # which would append a version that claims to be the change
@@ -852,26 +1020,39 @@ class RecipeProposalsRepository(Repository):
                     recorded = await self.outcomes.record_in_transaction(grade, now)
                     if recorded.refused is not None:
                         return ProposalWriteResult(refused="grade_unrecordable", proposal=proposal)
+                went_back: RecipeVersionRow | None = None
                 put: BoardRow | None = None
-                profile_version_id: int | None = None
                 profile_draft_id: int | None = None
-                if put_profile is not None and proposal.draft_id is not None:
-                    profile_draft_id = proposal.draft_id
-                    put = await put_profile(proposal.draft_id)
-                    # The version the draft ended on: a rename stored a new one, and a draft that
-                    # was not waiting is left as it was, so it is the card's own.
-                    settled = await self.drafts.get(proposal.draft_id)
-                    assert settled is not None  # the draft stood a moment ago, in this transaction
-                    profile_version_id = settled.draft_version_id
-                version_id = await self.recipes.append_version(
-                    recipe_id,
-                    _version_patch(proposal, profile_version_id=profile_version_id),
-                    keep_proposal=proposal_id,
-                    major=major,
-                )
-                if version_id is None:  # pragma: no cover - current proved there is a parent
-                    return ProposalWriteResult(refused="no_current_version")
-                await self._decide(proposal_id, "accepted", now, resulting_version_id=version_id)
+                if proposal.kind == "rollback":
+                    went_back = await self._go_back(proposal, revert)
+                    await self._decide(proposal_id, "accepted", now)
+                else:
+                    profile_version_id: int | None = None
+                    if put_profile is not None and proposal.draft_id is not None:
+                        profile_draft_id = proposal.draft_id
+                        put = await put_profile(proposal.draft_id)
+                        # The version the draft ended on: a rename stored a new one, and a draft
+                        # that was not waiting is left as it was, so it is the card's own.
+                        settled = await self.drafts.get(proposal.draft_id)
+                        assert settled is not None  # the draft stood a moment ago, in this txn
+                        profile_version_id = settled.draft_version_id
+                    version_id = await self.recipes.append_version(
+                        recipe_id,
+                        _version_patch(proposal, profile_version_id=profile_version_id),
+                        keep_proposal=proposal_id,
+                        major=major,
+                    )
+                    if version_id is None:  # pragma: no cover - current proved there is a parent
+                        return ProposalWriteResult(refused="no_current_version")
+                    await self._decide(
+                        proposal_id, "accepted", now, resulting_version_id=version_id
+                    )
+        except _Undone as undone:
+            # Raised after something was written (a grade recorded first): the transaction
+            # above is already undone, so nothing has moved.
+            return ProposalWriteResult(
+                refused=undone.refused, proposal=await self.get(recipe_id, proposal_id)
+            )
         except VersionRefused as exc:
             # The refusals an append raises are a design that can no longer be filled and a
             # profile that has become a pin's copy; the transaction above is already undone.
@@ -891,21 +1072,47 @@ class RecipeProposalsRepository(Repository):
                 else "design_has_versions",
                 proposal=await self.get(recipe_id, proposal_id),
             )
+        version = went_back
+        if version is None and version_id is not None:
+            version = await self.recipes.get_version(version_id)
         log.info(
             "recipe_proposal_accepted",
             proposal_id=proposal_id,
             recipe_id=recipe_id,
             kind=proposal.kind,
-            recipe_version_id=version_id,
+            recipe_version_id=None if version is None else version.id,
             outcome_proposal_id=None if grade is None else grade.id,
         )
         return ProposalWriteResult(
             proposal=await self.get(recipe_id, proposal_id),
-            version=await self.recipes.get_version(version_id),
+            version=version,
             graded=None if grade is None else await self.outcomes.get(recipe_id, grade.id),
             profile_row=put,
             profile_draft_id=profile_draft_id,
         )
+
+    async def _go_back(
+        self, proposal: RecipeProposalRow, revert: Revert | None
+    ) -> RecipeVersionRow:
+        """A rollback's accept, inside its transaction: the person's revert, with the card's
+        reason as its note and the card itself kept from being staled by it. Whatever the
+        revert refuses raises :class:`_Undone`, so the grade recorded before it is undone too."""
+        if revert is None:
+            raise TypeError("accepting a rollback needs the revert that also moves the profile")
+        assert proposal.to_version_id is not None  # accept refuses an unreadable one first
+        reverted = await revert(
+            RollbackWrite(to_version_id=proposal.to_version_id, note=proposal.reason),
+            proposal.id,
+        )
+        if reverted.refused is not None or reverted.version is None:
+            raise _Undone(
+                "designing"
+                if reverted.refused == "designing"
+                else "target_is_current"
+                if reverted.refused == "current_version"
+                else "bad_target"
+            )
+        return reverted.version
 
     async def decline(
         self, recipe_id: int, proposal_id: int, note: str = ""

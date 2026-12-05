@@ -13,6 +13,12 @@ database.
 
 ## [Unreleased]
 
+### The agent can propose going back to an earlier version
+
+- In a Recipe's chat the agent can now propose going back to an earlier version as a card ("Go back to v1.1") with its reason. **Accept** does exactly what **Go back to this version** does on the Recipe page: no version is written, the Recipe is on that version again with its shots, prediction and outcome, the reason becomes the note of the revert, and the profile goes back to the version that one brews (refused as Make active would refuse it). A grade the agent proposed for the version you leave is recorded with it while its outcome is open. **Decline** works as on a change.
+- The agent no longer proposes a new version that repeats an earlier version's numbers: going back keeps that version's shots and record, a copy starts with none. A Recipe chat prompt you edited in Settings keeps your text; reset it to get the new rule.
+- No database change.
+
 ### A version can be graded on its curves before any shot is rated
 
 - A version with a prediction can now be graded as soon as it has a shot that counts (not discarded, quarantined or incomplete), rated or not. You no longer have to give a shot stars you have not decided on just so a grade goes through.

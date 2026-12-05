@@ -2188,7 +2188,9 @@ class RecipesRepository(Repository):
             )
         return VersionWriteResult(version=await self.get_version(version_id))
 
-    async def rollback(self, recipe_id: int, spec: RollbackWrite) -> VersionWriteResult:
+    async def rollback(
+        self, recipe_id: int, spec: RollbackWrite, *, keep_proposal: int | None = None
+    ) -> VersionWriteResult:
         """Put the Recipe back on another version of it. Writes no version.
 
         The target becomes the Recipe's current version again, exactly as it was:
@@ -2204,7 +2206,9 @@ class RecipesRepository(Repository):
         the fork history (`parent_version_id`) and a version made after a
         revert has the target as its parent.
 
-        ``version`` in the result is the version the Recipe is now on.
+        ``version`` in the result is the version the Recipe is now on. ``keep_proposal`` is the
+        agent's card for this very revert when its accept is what runs it: that card is decided
+        in the same transaction, never staled.
         """
         now = utc_now()
         async with nullcontext() if self.db.in_transaction else self.db.transaction():
@@ -2229,7 +2233,7 @@ class RecipesRepository(Repository):
                 "?, ?)",
                 (recipe_id, current.id, target.id, spec.note.strip(), now),
             )
-            await self._retire_waiting(recipe_id, now)
+            await self._retire_waiting(recipe_id, now, keep_proposal=keep_proposal)
         log.info(
             "recipe_reverted",
             recipe_id=recipe_id,

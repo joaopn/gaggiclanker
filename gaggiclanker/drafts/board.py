@@ -71,7 +71,6 @@ from gaggiclanker.db.repos.profile_board import (
 from gaggiclanker.db.repos.profile_drafts import ProfileDraftRow, ProfileDraftsRepository
 from gaggiclanker.db.repos.profile_list import version_source_for_draft
 from gaggiclanker.db.repos.profiles import (
-    SYNTHETIC_BASE_LABEL,
     ProfilesRepository,
     ProfileVersionRow,
     document_for,
@@ -91,10 +90,7 @@ from gaggiclanker.device.errors import DeviceError
 from gaggiclanker.domain.machine_names import machine_name
 from gaggiclanker.domain.models import Profile, document_hash
 from gaggiclanker.domain.profile_policy import (
-    ProfileRejected,
     clamp,
-    enforce,
-    outside_bounds_sentence,
 )
 from gaggiclanker.domain.system_profiles import (
     MAX_STARRED,
@@ -102,6 +98,7 @@ from gaggiclanker.domain.system_profiles import (
     is_system_profile,
     kept_by_machine_sentence,
 )
+from gaggiclanker.drafts.activation import Activation
 from gaggiclanker.drafts.board_plan import (
     ANOTHER_ROW,
     CONFLICT,
@@ -565,6 +562,7 @@ class BoardService:
         self.writes = DeviceWritesRepository(db)
         self.runs = SyncRepository(db)
         self.proposals = DraftProposals(db, settings)
+        self.activation = Activation(db, settings)
         self.names = TakenNames(self.board, self.recipes)
         self.plans = PlanBuilder(
             self.board, self.profiles, policy=self.policy_refusal, recipes=self.recipes
@@ -575,18 +573,10 @@ class BoardService:
     async def policy_refusal(self, version: ProfileVersionRow) -> str | None:
         """Why this version may not be pushed under the safety bounds as they are now, if so.
 
-        A profile that was valid when it was drafted may not be under the bounds a person has
-        since tightened, and the schema may reject a document an older build stored. The plan,
-        the push and "make active" all ask this one question.
+        The plan, the push and "make active" all ask this one question
+        (:meth:`~gaggiclanker.drafts.activation.Activation.policy_refusal`).
         """
-        try:
-            profile = document_for(version, await self.profiles.name_of(version))
-            _, changes = enforce(profile, await self.proposals.bounds())
-        except (ProfileRejected, Unprocessable, ValidationError) as exc:
-            return str(exc)
-        if changes:
-            return outside_bounds_sentence(changes)
-        return None
+        return await self.activation.policy_refusal(version)
 
     async def plan(self, machine: MachineState, *, host: str) -> BoardPlan:
         """What the next sync would do. Reads the archive only; ``machine`` is already read."""
@@ -1695,49 +1685,29 @@ class BoardService:
         to one it already has). Everything that can refuse making a version active refuses the
         revert, and then nothing has moved."""
         async with self.db.transaction():
-            result = await self.recipes.rollback(recipe_id, spec)
-            version = result.version
-            if version is None or version.profile_version_id is None:
-                return result
-            found = await self.recipes.get(recipe_id)
-            row = None
-            if found is not None and found.board_id is not None:
-                row = await self.board.get(found.board_id)
-            if row is None or row.deleted_at is not None:
-                return result
-            if version.profile_version_id != row.current_version_id:
-                target = await self._activatable(row, version.profile_version_id)
-                await self._make_active(row, target)
+            return await self.revert_in_transaction(recipe_id, spec)
+
+    async def revert_in_transaction(
+        self, recipe_id: int, spec: RollbackWrite, *, keep_proposal: int | None = None
+    ) -> VersionWriteResult:
+        """:meth:`revert_recipe` inside a transaction the caller already holds: what accepting
+        the agent's card for going back runs, so the card is marked accepted in the same one.
+        ``keep_proposal`` is that card, which the revert must not stale like any other waiting
+        proposal. A refusal to make the version active raises, so the caller's transaction
+        undoes everything."""
+        result = await self.recipes.rollback(recipe_id, spec, keep_proposal=keep_proposal)
+        version = result.version
+        if version is None:
             return result
+        target = await self.activation.revert_target(recipe_id, version.profile_version_id)
+        if target is not None:
+            await self._make_active(*target)
+        return result
 
     async def _activatable(self, row: BoardRow, version_id: int) -> ProfileVersionRow:
-        """The version, when it may become this profile's active one; else the refusal."""
-        version = await self.profiles.get_version(version_id)
-        if version is None:
-            raise NotFound(f"No profile version {version_id}")
-        if version.label == SYNTHETIC_BASE_LABEL:
-            raise Conflict(
-                "That is the empty baseline new drafts are compared with, not a version of a "
-                "profile.",
-                details={"reason": "synthetic_base"},
-            )
-        if await self.board.get_version_entry(row.id, version.id) is None:
-            owner = await self.board.find_live_by_listed_version(version.id)
-            raise Conflict(
-                f"That version belongs to {owner.label}, not to {row.label}."
-                if owner is not None
-                else f"That is not a version of {row.label}.",
-                details={"reason": "other_profile" if owner is not None else "not_listed"},
-            )
-        if version.id == row.current_version_id:
-            return version
-        refusal = await self.policy_refusal(version)
-        if refusal is not None:
-            raise Conflict(
-                f"That version cannot go on the machine: {refusal}.",
-                details={"reason": "policy"},
-            )
-        return version
+        """The version, when it may become this profile's active one; else the refusal
+        (:meth:`~gaggiclanker.drafts.activation.Activation.activatable`)."""
+        return await self.activation.activatable(row, version_id)
 
     async def _make_active(self, row: BoardRow, version: ProfileVersionRow) -> BoardRow:
         """The row's active version is this one. What was waiting for the sync to mark pushed is

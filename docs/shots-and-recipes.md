@@ -65,6 +65,8 @@ Nothing is recorded until you press one. If the same answer also proposes the ne
 
 Versions are listed newest first, with the one the Recipe is on marked **current**. **Go back to this version** puts the Recipe back on it, as it was. Its prediction, shots and outcome stay, and new shots are filed under it. The log gets a line such as "Went back to v1.2 (from v2.1)".
 
+The agent can propose going back to an earlier version too, as a card in the Recipe's chat with its reason. You accept or decline it on the card, and Accept does exactly what **Go back to this version** does.
+
 **Going back changes the machine, by the usual route.** The profile goes back to what that version brews, and the next sync puts it there if the profile is on and Writes is on.
 
 When the current version has Bad shots and no Good one, the page offers the way back to the nearest version that has a Good shot. Each version's shot count links to the shots list narrowed to that version. Versions off the line you are now brewing are marked **dead ends** and muted, but stay readable.

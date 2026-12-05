@@ -88,6 +88,7 @@ A waiting proposal is retired unanswered when you change the Recipe another way,
 | Card | Buttons | What happens |
 | --- | --- | --- |
 | Next version | **Accept**, **Decline** | Accept records the next version with its prediction. Nothing is sent to the machine, and the card says what to do next. Decline creates nothing, and your note is what the next conversation is told. |
+| Go back to an earlier version | **Accept**, **Decline** | Accept does what **Go back to this version** does on the Recipe page: no version is written, and the card's reason is the note. Decline works as on a next version. |
 | Outcome | **Accept**, **Record another outcome**, **Dismiss** | See [Shots and Recipes](shots-and-recipes.md#the-experiment-log). |
 | Profile draft | **Approve**, or **Make active** on the Profiles page | In a Recipe conversation it carries a prediction. Making it active records the new version too. |
 | First version (design) | **Accept**, **Decline**, **Accept and sync** | See *Designing a Recipe with the agent*. |
@@ -96,7 +97,7 @@ A waiting proposal is retired unanswered when you change the Recipe another way,
 | Delete an insight | **Delete**, **Keep** | The insight stays until you press Delete. |
 | Find patterns proposal | **Approve**, **Dismiss** | See below. |
 
-Accept and Decline on a card tell the agent. After an Accept it sends you to a new conversation for the new version.
+Accept and Decline on a card tell the agent. After an Accept it sends you to a new conversation for the new version, or, after going back, to the conversation of the version you went back to.
 
 **Insights.** What the agent learns in a Recipe conversation is stored with that Recipe and version. It shows as a card in the chat and is listed on the Recipe page, where added ones have **Take back**. Only an added insight is told to that Recipe's later conversations, and to no other Recipe's. Nothing expires by itself: only you remove an added insight. The **Knowledge** page holds general insights, which you write by hand or add from an agent's request.
 

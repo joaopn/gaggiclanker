@@ -510,6 +510,7 @@ async def test_every_propose_tool_still_works_from_the_chat_context(
         "propose_insight_deletion",
         "propose_outcome",
         "propose_recipe_version",
+        "propose_rollback",
         "propose_signature",
         "propose_signature_override",
         "record_insight",
@@ -653,4 +654,9 @@ def test_no_tool_edits_the_profile_board_or_takes_a_profile_onto_it() -> None:
         "rollback",
         "stage",
     )
-    assert [n for n in names if any(word in n for word in banned)] == []
+    # Going back on a Recipe is proposed on a card (it writes a waiting row and nothing else);
+    # the revert itself runs only inside the person's Accept, which no tool reaches (the
+    # no-proposal guard bans `revert_in_transaction` with every other decision).
+    proposes_only = frozenset({"propose_rollback"})
+    assert [n for n in names if n not in proposes_only and any(word in n for word in banned)] == []
+    assert proposes_only <= set(names), "the exemption names a tool that is gone"
