@@ -13,6 +13,14 @@ database.
 
 ## [Unreleased]
 
+### Page titles in the top bar
+
+- The page's name is in the top bar, at the left, in the line with Sync. Hover it (or tab to it) and it shows the sentence that used to sit under the name, on Recipes, Profiles, Beans, Hardware, Taste wheel and Device. Below 640 px wide the name is not shown.
+- Pages start with their content. Recipes, Profiles, Beans and Hardware have their buttons at the top left (**New Recipe** first, then **Show archived**; **Upload profile**; **Add a coffee**, **Import JSON**, then **Show archived**; **Add a grinder**). Taste wheel starts with its switch.
+- Shots has **Chat about** at the top left and the list controls (Hide discarded, Filters, Columns, Import) at the right, on one line. Chat is taller: the conversation takes the room the header had.
+- Settings pages, a shot's page and a Recipe's page keep their own headers, with Settings, Shots or Recipes in the top bar.
+- No database change.
+
 ### The Shots page fits the window
 
 - The shots list scrolls inside its own box and the window no longer scrolls, so there is one scroll bar instead of two. A short list ends at its last row; a very short window falls back to scrolling the page as a whole.

@@ -3,7 +3,6 @@ import { X } from "lucide-react";
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { FlavorPicks } from "@/api/types";
-import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionCard } from "@/components/layout/SectionCard";
 import { FlavorWheelChart } from "@/components/taste/FlavorWheelChart";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -81,11 +80,6 @@ export function TasteWheelPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Taste wheel"
-        subtitle="The SCA flavour wheel. Pick the notes the shot panel offers for taste and for aroma; every click saves."
-      />
-
       <fieldset className="inline-flex rounded-md border border-border p-0.5">
         <legend className="sr-only">Which list the wheel is editing</legend>
         {KINDS.map((option) => (

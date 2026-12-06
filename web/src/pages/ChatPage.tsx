@@ -15,7 +15,6 @@ import {
   ChatThreadContext,
   TellAgentContext,
 } from "@/components/chat/tellAgent";
-import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -388,14 +387,12 @@ export function ChatPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Chat" />
-
       {/* Two panes from `md`, sized to the window so the page itself does not
-          scroll there: 11rem is what sits above them in the app shell — the top bar
-          (3.56rem), the main area's padding (3rem), this header (3.06rem) and the gap
-          below it (1rem) — with a little to spare. Below `md` the page flows and
-          scrolls as any other, one pane at a time. */}
-      <div className="flex min-w-0 gap-4 md:h-[calc(100dvh-11rem)] md:min-h-96">
+          scroll there: 6.625rem is what sits above and below them in the app shell
+          — the top bar (3.56rem) and the main area's padding (2 x 1.5rem) — with a
+          pixel to spare. Below `md` the page flows and scrolls as any other, one
+          pane at a time. */}
+      <div className="flex min-w-0 gap-4 md:h-[calc(100dvh-6.625rem)] md:min-h-96">
         <aside
           aria-label="Conversations"
           className={cn(

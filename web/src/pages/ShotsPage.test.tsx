@@ -3591,7 +3591,11 @@ describe("ShotsPage bar of Recipe conversations", () => {
     await listed();
 
     const bar = await screen.findByRole("navigation", { name: "Chat about a Recipe" });
-    // Before the table in the same box, so it reads as the table's own bar.
+    // The page's one top line: the bar at the left, the list's controls at the right.
+    const controls = screen.getByTestId("shots-list-controls");
+    expect(bar.parentElement).toBe(controls.parentElement);
+    expect(bar.nextElementSibling).toBe(controls);
+    expect(controls).toHaveClass("ml-auto");
     expect(
       bar.compareDocumentPosition(screen.getByTestId("shots-scroll")) &
         Node.DOCUMENT_POSITION_FOLLOWING,

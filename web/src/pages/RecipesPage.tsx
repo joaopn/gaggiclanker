@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { RecipeRow } from "@/api/types";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { PageHeader } from "@/components/layout/PageHeader";
 import { ContinueDesigning, DesigningBadge } from "@/components/recipes/Designing";
 import { DrinkBadge } from "@/components/recipes/DrinkBadge";
 import { NewRecipeDialog } from "@/components/recipes/NewRecipeDialog";
@@ -41,26 +40,20 @@ export function RecipesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Recipes"
-        subtitle="One bean on one grinder with its own profile, dialled in one version at a time."
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-pressed={showArchived}
-              onClick={() => setShowArchived((current) => !current)}
-            >
-              {showArchived ? "Hide archived" : "Show archived"}
-            </Button>
-            <Button size="sm" onClick={() => setDialogOpen(true)}>
-              <Plus className="size-3.5" aria-hidden="true" />
-              New Recipe
-            </Button>
-          </div>
-        }
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => setDialogOpen(true)}>
+          <Plus className="size-3.5" aria-hidden="true" />
+          New Recipe
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={showArchived}
+          onClick={() => setShowArchived((current) => !current)}
+        >
+          {showArchived ? "Hide archived" : "Show archived"}
+        </Button>
+      </div>
 
       <NewRecipeDialog
         open={dialogOpen}

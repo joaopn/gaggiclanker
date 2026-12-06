@@ -367,11 +367,11 @@ describe("ChatPage folders", () => {
     expect(screen.queryByRole("button", { name: /Archived Recipes/ })).not.toBeInTheDocument();
   });
 
-  it("has no flavour text under the title", async () => {
+  it("has no flavour text and no header of its own", async () => {
     renderWithQueryClient(<ChatPage />);
 
     await screen.findByRole("button", { name: /^General/ });
-    expect(screen.getByRole("heading", { name: "Chat" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Chat" })).toBeNull();
     expect(screen.queryByText(/Ask about the archive/)).toBeNull();
   });
 

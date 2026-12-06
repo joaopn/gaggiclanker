@@ -2,7 +2,6 @@ import { Cpu, Pencil, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import type { GrinderRow, GrinderWrite, MachineRow } from "@/api/types";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionCard } from "@/components/layout/SectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,16 +50,12 @@ export function HardwarePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Hardware"
-        subtitle="The machine that tells you what it is, and the grinders you turn."
-        actions={
-          <Button size="sm" onClick={() => setEditing("new")}>
-            <Plus className="size-3.5" aria-hidden="true" />
-            Add a grinder
-          </Button>
-        }
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => setEditing("new")}>
+          <Plus className="size-3.5" aria-hidden="true" />
+          Add a grinder
+        </Button>
+      </div>
 
       {editing ? (
         <GrinderForm grinder={editing === "new" ? null : editing} onDone={() => setEditing(null)} />

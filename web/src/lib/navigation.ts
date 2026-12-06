@@ -24,6 +24,12 @@ export type NavPage = {
   shortcutLabel?: string;
   /** Extra path prefixes that should light this entry up (detail routes). */
   activePaths?: string[];
+  /**
+   * The sentence that says what the page is for. It is not drawn on the page:
+   * the top bar shows it when the page's name is hovered or focused
+   * (`pageTitle`), and reads it out for assistive tech.
+   */
+  description?: string;
 };
 
 /**
@@ -87,12 +93,35 @@ const KNOWLEDGE: NavPage = {
 };
 
 export const NAV_LINKS: NavItem[] = [
-  { to: "/shots", label: "Shots", icon: Coffee, shortcut: "g s", shortcutLabel: "g s" },
+  {
+    to: "/shots",
+    label: "Shots",
+    icon: Coffee,
+    shortcut: "g s",
+    shortcutLabel: "g s",
+    description:
+      "Every shot in the archive. Click a row to open it in place, with your judgement and its curves.",
+  },
   // Its own entry rather than a panel on a page: a conversation is a place you
   // go back to, and the "Discuss in chat" buttons on a shot and a Recipe both land
   // here with a thread already scoped.
-  { to: "/chat", label: "Chat", icon: MessageSquare, shortcut: "g c", shortcutLabel: "g c" },
-  { to: "/recipes", label: "Recipes", icon: Layers, shortcut: "g e", shortcutLabel: "g e" },
+  {
+    to: "/chat",
+    label: "Chat",
+    icon: MessageSquare,
+    shortcut: "g c",
+    shortcutLabel: "g c",
+    description:
+      "Talk to the agent about your shots and Recipes. Conversations are grouped by Recipe, with General for the rest.",
+  },
+  {
+    to: "/recipes",
+    label: "Recipes",
+    icon: Layers,
+    shortcut: "g e",
+    shortcutLabel: "g e",
+    description: "One bean on one grinder with its own profile, dialled in one version at a time.",
+  },
   // Profiles owns the staging queue as well as the mirror: a draft is the step
   // between a profile version and the machine, so it lives with the versions it
   // is made from rather than on a page of its own.
@@ -102,14 +131,30 @@ export const NAV_LINKS: NavItem[] = [
     icon: SlidersHorizontal,
     shortcut: "g p",
     shortcutLabel: "g p",
+    description:
+      "Every profile, and whether it should be on the machine. Open one for its versions.",
   },
   {
     id: "brew-setup",
     label: "Brew setup",
     icon: FlaskConical,
     children: [
-      { to: "/beans", label: "Beans", icon: Bean, shortcut: "g b", shortcutLabel: "g b" },
-      { to: "/hardware", label: "Hardware", icon: Cpu, shortcut: "g h", shortcutLabel: "g h" },
+      {
+        to: "/beans",
+        label: "Beans",
+        icon: Bean,
+        shortcut: "g b",
+        shortcutLabel: "g b",
+        description: "Every coffee you have brewed: roaster, origin, process and roast level.",
+      },
+      {
+        to: "/hardware",
+        label: "Hardware",
+        icon: Cpu,
+        shortcut: "g h",
+        shortcutLabel: "g h",
+        description: "The machine that tells you what it is, and the grinders you turn.",
+      },
       // The flavour wheel, and which of its notes the shot panel offers. Here
       // rather than under Settings: it is chosen the way a bean or a grinder is,
       // for what is being brewed, and revisited when that changes.
@@ -119,6 +164,8 @@ export const NAV_LINKS: NavItem[] = [
         icon: Donut,
         shortcut: "g w",
         shortcutLabel: "g w",
+        description:
+          "The SCA flavour wheel. Pick the notes the shot panel offers for taste and for aroma; every click saves.",
       },
     ],
   },
@@ -208,3 +255,58 @@ export function contentMaxWidth(pathname: string): string {
  * up with the page itself rather than with the reading column.
  */
 export const WIDE_MAX_WIDTH = "max-w-[112rem]";
+
+/**
+ * The Device page has no sidebar row (the status pill in the top bar is its
+ * door), but it is named in the top bar like every other page.
+ */
+const DEVICE_PAGE: Pick<NavPage, "to" | "label" | "description"> = {
+  to: "/device",
+  label: "Device",
+  description: "The machine this archive follows.",
+};
+
+/** Pages with a detail route under them that keeps its own header: `/shots/:id`. */
+const DETAIL_ROUTES: readonly string[] = ["/shots", "/recipes"];
+
+/** What the top bar shows for a page. */
+export type PageTitle = {
+  title: string;
+  /** What the page is for; the top bar shows it on hover and focus. */
+  description?: string;
+  /**
+   * Whether the top bar's title is the page's `<h1>`. False where the page draws its own
+   * header (a shot, a Recipe, every Settings page and Knowledge).
+   */
+  heading: boolean;
+};
+
+/**
+ * The name the top bar shows for a route, read from the sidebar table so there
+ * is one list of labels. Null for a route with no page of its own (a redirect,
+ * an unknown path): the bar shows nothing.
+ */
+export function pageTitle(pathname: string): PageTitle | null {
+  // A trailing slash is the same route; react-router matches either.
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const named = (page: Pick<NavPage, "label" | "description">): PageTitle => ({
+    title: page.label,
+    description: page.description,
+    heading: true,
+  });
+  if (path === DEVICE_PAGE.to) return named(DEVICE_PAGE);
+  for (const item of NAV_LINKS) {
+    if (isNavGroup(item)) {
+      const child = item.children.find((page) => page.to === path);
+      // Settings and Knowledge keep their own header, so the bar only names the group.
+      if (child)
+        return item.id === "settings" ? { title: item.label, heading: false } : named(child);
+      continue;
+    }
+    if (item.to === path) return named(item);
+    if (DETAIL_ROUTES.includes(item.to) && path.startsWith(`${item.to}/`)) {
+      return { title: item.label, heading: false };
+    }
+  }
+  return null;
+}

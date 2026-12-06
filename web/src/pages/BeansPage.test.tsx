@@ -67,17 +67,6 @@ beforeEach(() => {
 });
 
 describe("BeansPage", () => {
-  it("describes the coffee and nothing about a bag of it", async () => {
-    // A bean is a type: the roaster, the origin, the process and the roast
-    // level stay true of every bag you ever buy of it. Nothing here ages.
-    renderWithQueryClient(<BeansPage />);
-
-    await screen.findByTestId("bean-list");
-    expect(
-      screen.getByText("Every coffee you have brewed: roaster, origin, process and roast level."),
-    ).toBeInTheDocument();
-  });
-
   it("has no roast date on the form", async () => {
     const user = setupUser();
     renderWithQueryClient(<BeansPage />);

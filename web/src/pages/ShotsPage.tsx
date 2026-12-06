@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { ShotListRow, ShotSort } from "@/api/types";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { PageHeader } from "@/components/layout/PageHeader";
 import { ColumnChooser } from "@/components/shots/ColumnChooser";
 import { CompareDrawer, MAX_COMPARE } from "@/components/shots/CompareDrawer";
 import { ImportButton } from "@/components/shots/ImportButton";
@@ -37,6 +36,7 @@ import {
   toParams,
   toSearchParams,
 } from "@/lib/shotFilters";
+import { cn } from "@/lib/utils";
 
 /**
  * The archive, and the front page of the whole application.
@@ -197,24 +197,54 @@ export function ShotsPage() {
   // An empty unfiltered list over a non-empty archive: everything is hidden
   // by the tickbox, and "No shots archived yet" would be untrue.
   const onlyDiscarded = hideDiscarded && (counts?.total ?? 0) > 0;
+  // A table is on screen: the top line and the box take its width.
+  const hasTable = !shots.isPending && rows.length > 0;
 
   return (
     // As tall as the window below the top bar, so the list scrolls inside its
     // box and the window does not: 6.125rem is the top bar (3.56rem) and the
     // main area's vertical padding (2 x 1.5rem), less the 0.5rem the page
-    // pulls itself up by, with a pixel to spare. The pull-up and the missing
-    // header rule keep the one-line header close to the top bar's own rule,
-    // which is the page's separator: the header's rule sat inside the page's
-    // margins, so the two lines never matched in width. The floor lets a very
-    // short window scroll as a whole instead of squeezing the list to nothing.
+    // pulls itself up by, with a pixel to spare. The pull-up keeps the page's
+    // one top line close to the top bar's own rule, which is the page's
+    // separator. The floor lets a very short window scroll as a whole instead
+    // of squeezing the list to nothing.
     <div className="-mt-2 flex h-[calc(100dvh-6.125rem)] min-h-[28rem] flex-col gap-3">
-      <PageHeader
-        title="Shots"
-        className="shrink-0 items-center border-b-0 pb-0"
-        actions={
-          // One line: the tickbox that decides which shots the list holds,
-          // then the buttons, Import last. Sync is in the top bar.
-          <div className="flex flex-wrap items-center gap-2" data-testid="shots-list-controls">
+      {/* One box for the top line and the list, so the line spans the table and
+          ends where its last column does. The box keeps its place in the tree
+          whatever the list is doing: a line that moved between parents would
+          remount Filters and close it every time a filter change reloads the
+          list. With no table to match (loading, nothing to show), it is as wide
+          as the page. */}
+      <div
+        className={cn(
+          "flex min-h-0 flex-col gap-3",
+          hasTable ? "mx-auto w-fit max-w-full" : "w-full",
+        )}
+      >
+        {/* The Recipes to chat about at the left, the list's controls at the
+            right, at least 2rem apart; the controls wrap under the Recipes when
+            the two do not fit. `w-0 min-w-full` beside the table: as wide as the
+            table and no wider, so the line wraps instead of widening the box. The
+            tickbox that decides which shots the list holds comes first among the
+            controls, then the buttons, Import last. Sync is in the top bar. */}
+        <div
+          className={cn(
+            "flex shrink-0 flex-wrap items-center gap-x-8 gap-y-2",
+            hasTable && "w-0 min-w-full",
+          )}
+        >
+          {/* Drawn only with rows under it, as before: a bar over an empty list
+              is a sentence about shots there are none of. */}
+          {hasTable ? (
+            <RecipeChatBar
+              recipes={recipes.data?.items ?? []}
+              className="min-w-0 flex-1 basis-64"
+            />
+          ) : null}
+          <div
+            className="ml-auto flex flex-wrap items-center justify-end gap-2"
+            data-testid="shots-list-controls"
+          >
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -258,93 +288,87 @@ export function ShotsPage() {
             ) : null}
             <ImportButton importFiles={importFiles} />
           </div>
-        }
-      />
+        </div>
 
-      {importFiles.data ? (
-        <div className="shrink-0">
-          <ImportResults summary={importFiles.data} />
-        </div>
-      ) : null}
+        {importFiles.data ? (
+          <div className={cn("shrink-0", hasTable && "w-0 min-w-full")}>
+            <ImportResults summary={importFiles.data} />
+          </div>
+        ) : null}
 
-      {shots.isPending ? (
-        <div className="shrink-0 space-y-2" data-testid="shots-loading">
-          {[0, 1, 2, 3, 4].map((row) => (
-            <Skeleton key={row} className="h-10 w-full" />
-          ))}
-        </div>
-      ) : rows.length > 0 ? (
-        // As wide as the columns the reader chose and no wider, up to the page:
-        // the box, its border and the count under it end where the last column
-        // does, and a row of columns wider than the page scrolls sideways.
-        // Centred in the page, so the room the columns leave is shared out on
-        // both sides rather than left as a gap on the right.
-        <div className="mx-auto flex min-h-0 w-fit max-w-full flex-col gap-3">
-          {/* `w-0 min-w-full`: as wide as the table and no wider, so a long
-              row of Recipes wraps instead of widening the box past the last
-              column. */}
-          <RecipeChatBar recipes={recipes.data?.items ?? []} className="w-0 min-w-full shrink-0" />
-          {/* The scroll container is the window `useVirtualRows` measures, so
-              it owns a height rather than growing with its content. */}
-          <div
-            ref={scrollRef}
-            data-testid="shots-scroll"
-            className="min-h-0 overflow-auto rounded-lg border border-border"
-          >
-            <ShotsTable
-              shots={rows}
-              columns={columns}
-              selected={selected}
-              onToggleSelected={toggleSelected}
-              scrollRef={scrollRef}
-              maxCompare={MAX_COMPARE}
-              sort={filters.sort}
-              order={filters.order}
-              onSort={sortBy}
-              widths={widths}
-              onResize={resizeColumn}
-              curves={curves}
-              onCurves={chooseCurves}
-            />
+        {shots.isPending ? (
+          <div className="shrink-0 space-y-2" data-testid="shots-loading">
+            {[0, 1, 2, 3, 4].map((row) => (
+              <Skeleton key={row} className="h-10 w-full" />
+            ))}
           </div>
-          <div className="flex shrink-0 items-center justify-between gap-3">
-            <p className="text-muted-foreground text-xs">
-              Showing {rows.length} of {total}
-            </p>
-            {shots.hasNextPage ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => shots.fetchNextPage()}
-                disabled={shots.isFetchingNextPage}
-              >
-                {shots.isFetchingNextPage ? "Loading…" : "Load more"}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <EmptyState
-          className="shrink-0"
-          icon={Coffee}
-          title={
-            activeFilterCount(filters) > 0
-              ? "No shots match"
-              : onlyDiscarded
-                ? "No shots to show"
-                : "No shots archived yet"
-          }
-          description={
-            activeFilterCount(filters) > 0
-              ? "Nothing in the archive matches these filters. Clear them to see everything."
-              : onlyDiscarded
-                ? "Every shot in the archive is discarded. Untick Hide discarded to see them."
-                : sync.data?.configured
-                  ? "Press Sync in the top bar, or press Import."
-                  : "Set the machine's address in Settings, or press Import."
-          }
-        />
-      )}
+        ) : hasTable ? (
+          // The list's own columns set the box's width, up to the page; a row of
+          // columns wider than the page scrolls sideways. Centred, so the room
+          // the columns leave is shared out on both sides.
+          <>
+            {/* The scroll container is the window `useVirtualRows` measures, so
+                it owns a height rather than growing with its content. */}
+            <div
+              ref={scrollRef}
+              data-testid="shots-scroll"
+              className="min-h-0 overflow-auto rounded-lg border border-border"
+            >
+              <ShotsTable
+                shots={rows}
+                columns={columns}
+                selected={selected}
+                onToggleSelected={toggleSelected}
+                scrollRef={scrollRef}
+                maxCompare={MAX_COMPARE}
+                sort={filters.sort}
+                order={filters.order}
+                onSort={sortBy}
+                widths={widths}
+                onResize={resizeColumn}
+                curves={curves}
+                onCurves={chooseCurves}
+              />
+            </div>
+            <div className="flex shrink-0 items-center justify-between gap-3">
+              <p className="text-muted-foreground text-xs">
+                Showing {rows.length} of {total}
+              </p>
+              {shots.hasNextPage ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => shots.fetchNextPage()}
+                  disabled={shots.isFetchingNextPage}
+                >
+                  {shots.isFetchingNextPage ? "Loading…" : "Load more"}
+                </Button>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <EmptyState
+            className="shrink-0"
+            icon={Coffee}
+            title={
+              activeFilterCount(filters) > 0
+                ? "No shots match"
+                : onlyDiscarded
+                  ? "No shots to show"
+                  : "No shots archived yet"
+            }
+            description={
+              activeFilterCount(filters) > 0
+                ? "Nothing in the archive matches these filters. Clear them to see everything."
+                : onlyDiscarded
+                  ? "Every shot in the archive is discarded. Untick Hide discarded to see them."
+                  : sync.data?.configured
+                    ? "Press Sync in the top bar, or press Import."
+                    : "Set the machine's address in Settings, or press Import."
+            }
+          />
+        )}
+      </div>
 
       {compareOpen && selectedShots.length > 0 ? (
         <CompareDrawer

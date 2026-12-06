@@ -135,12 +135,73 @@ describe("AppShell", () => {
     ).toBeInTheDocument();
   });
 
-  it("gives the brand text up below sm, so the top bar fits at phone width", () => {
-    renderApp();
-    const header = screen.getByTestId("device-status-pill").closest("header") as HTMLElement;
-    const brand = within(header).getByText("gaggiclanker");
-    // Shown only from sm up, and gone again from md, where the rail names it.
-    expect(brand).toHaveClass("hidden", "sm:inline", "md:hidden");
+  describe("the page's name in the top bar", () => {
+    // The description is a tooltip, which no test opens: it is also an sr-only element the
+    // title points at with aria-describedby, and that is what these read.
+    function topBar() {
+      return screen.getByTestId("device-status-pill").closest("header") as HTMLElement;
+    }
+
+    it.each([
+      [
+        "/recipes",
+        "Recipes",
+        "One bean on one grinder with its own profile, dialled in one version at a time.",
+      ],
+      [
+        "/profiles",
+        "Profiles",
+        "Every profile, and whether it should be on the machine. Open one for its versions.",
+      ],
+      [
+        "/beans",
+        "Beans",
+        "Every coffee you have brewed: roaster, origin, process and roast level.",
+      ],
+      [
+        "/hardware",
+        "Hardware",
+        "The machine that tells you what it is, and the grinders you turn.",
+      ],
+      ["/device", "Device", "The machine this archive follows."],
+    ])(
+      "is the heading on %s, with its description reachable from it",
+      (path, title, description) => {
+        renderApp(path);
+        const heading = within(topBar()).getByRole("heading", { level: 1, name: title });
+        expect(heading).toHaveAttribute("tabindex", "0");
+        const described = document.getElementById(String(heading.getAttribute("aria-describedby")));
+        expect(described).toHaveTextContent(description);
+        expect(described).toHaveClass("sr-only");
+        // Below sm there is no room for it, so it is read out but not drawn.
+        expect(heading).toHaveClass("max-sm:sr-only", "truncate", "min-w-0");
+      },
+    );
+
+    it.each(["/shots", "/chat", "/taste-wheel"])("is the only heading on %s", (path) => {
+      renderApp(path);
+      expect(within(topBar()).getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    });
+
+    it("is plain text, not a heading, where the page keeps its own header", () => {
+      renderApp("/settings/system");
+      const title = within(topBar()).getByText("Settings");
+      expect(title.tagName).not.toMatch(/^H\d$/);
+      expect(within(topBar()).queryByRole("heading")).toBeNull();
+      expect(title).not.toHaveAttribute("aria-describedby");
+    });
+
+    it("names Settings on Knowledge, as plain text", () => {
+      renderApp("/knowledge");
+      expect(within(topBar()).getByText("Settings").tagName).toBe("SPAN");
+    });
+
+    it("shows nothing on a path with no page", () => {
+      renderApp("/nowhere");
+      expect(within(topBar()).queryByRole("heading")).toBeNull();
+      expect(within(topBar()).queryByText("gaggiclanker")).toBeNull();
+    });
   });
 
   it("lists the six rows in order, and nothing else", () => {

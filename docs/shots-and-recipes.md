@@ -9,7 +9,7 @@ nav_order: 2
 
 *How this works: [Sync and the archive](sync-and-the-archive.md), [Shot checks and review](shot-checks-and-review.md).*
 
-The sidebar has Shots, Chat, Recipes, Profiles, **Brew setup** (Beans, Hardware, Taste wheel) and **Settings**. Press `g` then the letter below to jump to a page, or `[` to fold the sidebar. The machine status in the top bar opens the Device page.
+The sidebar has Shots, Chat, Recipes, Profiles, **Brew setup** (Beans, Hardware, Taste wheel) and **Settings**. Press `g` then the letter below to jump to a page, or `[` to fold the sidebar. The top bar, at the left, names the page you are on; hover it for what the page is for. The machine status in the top bar opens the Device page.
 
 | Page | `g` | What it is |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ The sidebar has Shots, Chat, Recipes, Profiles, **Brew setup** (Beans, Hardware,
 
 **The shots list.** Click a row to open it in place, with the judgement and the curves. Rating is the stars. Balance shows Sour, Balanced or Bitter: filled is your verdict, outlined is the machine's notes card. **Discard**, a button on the row or a switch in the judgement, means "this shot went wrong, do not count it". **Hide discarded** is on by default, and its tickbox sits at the start of the button line. Filters narrow by date, profile, Recipe, rating, source and readability, and the column chooser adds more columns. A Recipe's log links each version's shot count to that version's shots. The **Import** button, at the end of the button line, is on this page; files can also be dragged onto it.
 
-A new shot is filed under the live Recipe that brews its profile. With none, it waits in the "needs a Recipe" inbox, and **Match by profile** files the waiting ones. **Chat about**, above the table, has one button per Recipe you are brewing. It opens that version's conversation with a question already typed, so you only press Enter.
+A new shot is filed under the live Recipe that brews its profile. With none, it waits in the "needs a Recipe" inbox, and **Match by profile** files the waiting ones. **Chat about**, at the top left of the page on the same line as the list's controls, has one button per Recipe you are brewing. It opens that version's conversation with a question already typed, so you only press Enter.
 
 ![A shot's page with the judgement form and its curves](assets/judge.png)
 

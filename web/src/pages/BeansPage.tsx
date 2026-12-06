@@ -14,7 +14,6 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import type { BeanFromText, BeanRow, BeanWrite } from "@/api/types";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { PageHeader } from "@/components/layout/PageHeader";
 import { SectionCard } from "@/components/layout/SectionCard";
 import { NewRecipeDialog } from "@/components/recipes/NewRecipeDialog";
 import { Badge } from "@/components/ui/badge";
@@ -118,35 +117,29 @@ export function BeansPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Beans"
-        subtitle="Every coffee you have brewed: roaster, origin, process and roast level."
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowArchived((current) => !current)}
-              aria-pressed={showArchived}
-            >
-              {showArchived ? "Hide archived" : "Show archived"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => importRef.current?.click()}
-              disabled={importFile.isPending}
-            >
-              <Upload className="size-3.5" aria-hidden="true" />
-              {importFile.isPending ? "Importing…" : "Import JSON"}
-            </Button>
-            <Button size="sm" onClick={() => setEditing("new")}>
-              <Plus className="size-3.5" aria-hidden="true" />
-              Add a coffee
-            </Button>
-          </div>
-        }
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => setEditing("new")}>
+          <Plus className="size-3.5" aria-hidden="true" />
+          Add a coffee
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => importRef.current?.click()}
+          disabled={importFile.isPending}
+        >
+          <Upload className="size-3.5" aria-hidden="true" />
+          {importFile.isPending ? "Importing…" : "Import JSON"}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setShowArchived((current) => !current)}
+          aria-pressed={showArchived}
+        >
+          {showArchived ? "Hide archived" : "Show archived"}
+        </Button>
+      </div>
       <input
         ref={importRef}
         type="file"

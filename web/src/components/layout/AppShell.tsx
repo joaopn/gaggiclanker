@@ -5,6 +5,7 @@ import { DeviceStatusPill } from "@/components/DeviceStatusPill";
 import { DeviceWritesSwitch } from "@/components/DeviceWritesSwitch";
 import { FlushButton } from "@/components/FlushButton";
 import { LlmActivity } from "@/components/LlmActivity";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { ShortcutsDialog } from "@/components/layout/ShortcutsDialog";
 import { ModeButton } from "@/components/ModeButton";
 import { PullButton } from "@/components/PullButton";
@@ -420,11 +421,13 @@ export function AppShell() {
               </SheetContent>
             </Sheet>
 
-            <span className="hidden font-medium text-sm sm:inline md:hidden">gaggiclanker</span>
+            <PageTitle />
             {/* Tighter below sm, and below lg most controls are their icon alone: with
               Writes and sign-in on, the bar must still fit at 360 px and in the
-              narrow column beside the sidebar from md. */}
-            <div className="ml-auto flex items-center gap-1 sm:gap-2">
+              narrow column beside the sidebar from md. It never shrinks: the
+              page's title on its left is what gives way (it truncates), or flex
+              shrink would squeeze the status pill and the Writes switch. */}
+            <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
               {/* First: a sync is the app's main action and belongs to no one page. */}
               <PullButton />
               {/* Then, while Writes is on, the two things a person does to the machine

@@ -5,7 +5,6 @@ import { useLocation } from "react-router-dom";
 import { getBoardVersions } from "@/api/client";
 import type { BoardProposal, BoardRowView, BoardView } from "@/api/types";
 import { EmptyState } from "@/components/layout/EmptyState";
-import { PageHeader } from "@/components/layout/PageHeader";
 import { NewProfileRow } from "@/components/profiles/NewProfileRow";
 import { ProfileRow } from "@/components/profiles/ProfileRow";
 import { ResetBanner } from "@/components/profiles/ResetBanner";
@@ -181,21 +180,17 @@ export function ProfilesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Profiles"
-        subtitle="Every profile, and whether it should be on the machine. Open one for its versions."
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => uploadRef.current?.click()}
-            disabled={importFiles.isPending}
-          >
-            <Upload className="size-3.5" aria-hidden="true" />
-            {importFiles.isPending ? "Uploading…" : "Upload profile"}
-          </Button>
-        }
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => uploadRef.current?.click()}
+          disabled={importFiles.isPending}
+        >
+          <Upload className="size-3.5" aria-hidden="true" />
+          {importFiles.isPending ? "Uploading…" : "Upload profile"}
+        </Button>
+      </div>
       <input
         ref={uploadRef}
         type="file"

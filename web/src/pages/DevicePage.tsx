@@ -80,14 +80,12 @@ export function DevicePage() {
   if (device.isPending) {
     facts = (
       <>
-        <PageHeader title="Device" subtitle="The machine this archive follows." />
         <Skeleton className="h-40 w-full" />
       </>
     );
   } else if (!configured) {
     facts = (
       <>
-        <PageHeader title="Device" subtitle="The machine this archive follows." />
         <EmptyState
           icon={Cpu}
           title="No machine configured"
