@@ -6,7 +6,8 @@ import { EmptyState } from "@/components/layout/EmptyState";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ColumnChooser } from "@/components/shots/ColumnChooser";
 import { CompareDrawer, MAX_COMPARE } from "@/components/shots/CompareDrawer";
-import { ImportDropZone } from "@/components/shots/ImportDropZone";
+import { ImportButton } from "@/components/shots/ImportButton";
+import { ImportResults } from "@/components/shots/ImportResults";
 import { ProfileAutomatch } from "@/components/shots/ProfileAutomatch";
 import { RecipeChatBar } from "@/components/shots/RecipeChatBar";
 import { ShotFilters } from "@/components/shots/ShotFilters";
@@ -14,6 +15,7 @@ import { ShotsTable } from "@/components/shots/ShotsTable";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProfileVersions, useShotsInfinite, useSyncStatus } from "@/hooks/useArchive";
+import { useImportFiles } from "@/hooks/useImport";
 import { useQueryErrorToast } from "@/hooks/useQueryErrorToast";
 import { useRecipe, useRecipes } from "@/hooks/useRecipes";
 import { loadHideDiscarded, saveHideDiscarded } from "@/lib/hideDiscarded";
@@ -35,7 +37,6 @@ import {
   toParams,
   toSearchParams,
 } from "@/lib/shotFilters";
-import { lastFinishedShotRun, relativeTime } from "@/lib/sync";
 
 /**
  * The archive, and the front page of the whole application.
@@ -142,6 +143,7 @@ export function ShotsPage() {
   );
   const shots = useShotsInfinite(params);
   const sync = useSyncStatus();
+  const importFiles = useImportFiles();
   // Both sources, so an imported profile can be filtered on even though no
   // device profile points at it.
   const versions = useProfileVersions({ limit: 200 });
@@ -188,16 +190,6 @@ export function ShotsPage() {
   }
 
   const counts = sync.data?.counts;
-  // When the archive last gained anything, because nothing fills it on its
-  // own: "never pulled" next to a configured machine is the single most useful
-  // sentence this page can say to somebody wondering where their shots are.
-  const lastPull = lastFinishedShotRun(sync.data);
-  const pulled = lastPull ? `Last sync ${relativeTime(lastPull.finished_at)}` : "Never synced";
-  const subtitle = counts
-    ? `${counts.total} archived · ${counts.samples.toLocaleString()} samples` +
-      (counts.quarantined ? ` · ${counts.quarantined} quarantined` : "") +
-      ` · ${pulled}`
-    : pulled;
   // A shot with no Recipe is invisible to every trend and to the Recipe's
   // conversations about what has been tried, so the count is a call to action in the header
   // rather than a number buried in the filter bar.
@@ -207,48 +199,23 @@ export function ShotsPage() {
   const onlyDiscarded = hideDiscarded && (counts?.total ?? 0) > 0;
 
   return (
-    <div className="space-y-4">
+    // As tall as the window below the top bar, so the list scrolls inside its
+    // box and the window does not: 6.125rem is the top bar (3.56rem) and the
+    // main area's vertical padding (2 x 1.5rem), less the 0.5rem the page
+    // pulls itself up by, with a pixel to spare. The pull-up and the missing
+    // header rule keep the one-line header close to the top bar's own rule,
+    // which is the page's separator: the header's rule sat inside the page's
+    // margins, so the two lines never matched in width. The floor lets a very
+    // short window scroll as a whole instead of squeezing the list to nothing.
+    <div className="-mt-2 flex h-[calc(100dvh-6.125rem)] min-h-[28rem] flex-col gap-3">
       <PageHeader
         title="Shots"
-        subtitle={subtitle}
+        className="shrink-0 items-center border-b-0 pb-0"
         actions={
-          // The buttons on one line, and under them, right-aligned, the
-          // tickbox that decides which shots the list holds. Sync is in the top bar.
-          <div className="flex flex-col items-end gap-2">
-            <div className="flex flex-wrap items-center gap-2" data-testid="shots-list-controls">
-              <ShotFilters
-                value={filters}
-                onChange={setFilters}
-                versions={versions.data?.items ?? []}
-                recipes={recipes.data?.items ?? []}
-                versionLabel={versionLabel}
-              />
-              <ColumnChooser
-                visible={columnIds}
-                onChange={chooseColumns}
-                widthsChanged={Object.keys(widths).length > 0}
-                onResetWidths={resetWidths}
-              />
-              {needsRecipe > 0 && filters.recipe !== "needs" ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  data-testid="needs-recipe-count"
-                  onClick={() => setFilters({ ...filters, recipe: "needs" })}
-                >
-                  <Layers className="size-3.5" aria-hidden="true" />
-                  {needsRecipe} need a Recipe
-                </Button>
-              ) : null}
-              <ProfileAutomatch />
-              {selected.length > 0 ? (
-                <Button variant="outline" size="sm" onClick={() => setCompareOpen(true)}>
-                  <GitCompare className="size-3.5" aria-hidden="true" />
-                  Compare {selected.length}
-                </Button>
-              ) : null}
-            </div>
-            <label className="flex items-center gap-2 text-sm" data-testid="shots-view-line">
+          // One line: the tickbox that decides which shots the list holds,
+          // then the buttons, Import last. Sync is in the top bar.
+          <div className="flex flex-wrap items-center gap-2" data-testid="shots-list-controls">
+            <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="size-4 accent-primary"
@@ -258,14 +225,50 @@ export function ShotsPage() {
               />
               Hide discarded
             </label>
+            <ShotFilters
+              value={filters}
+              onChange={setFilters}
+              versions={versions.data?.items ?? []}
+              recipes={recipes.data?.items ?? []}
+              versionLabel={versionLabel}
+            />
+            <ColumnChooser
+              visible={columnIds}
+              onChange={chooseColumns}
+              widthsChanged={Object.keys(widths).length > 0}
+              onResetWidths={resetWidths}
+            />
+            {needsRecipe > 0 && filters.recipe !== "needs" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="needs-recipe-count"
+                onClick={() => setFilters({ ...filters, recipe: "needs" })}
+              >
+                <Layers className="size-3.5" aria-hidden="true" />
+                {needsRecipe} need a Recipe
+              </Button>
+            ) : null}
+            <ProfileAutomatch />
+            {selected.length > 0 ? (
+              <Button variant="outline" size="sm" onClick={() => setCompareOpen(true)}>
+                <GitCompare className="size-3.5" aria-hidden="true" />
+                Compare {selected.length}
+              </Button>
+            ) : null}
+            <ImportButton importFiles={importFiles} />
           </div>
         }
       />
 
-      <ImportDropZone />
+      {importFiles.data ? (
+        <div className="shrink-0">
+          <ImportResults summary={importFiles.data} />
+        </div>
+      ) : null}
 
       {shots.isPending ? (
-        <div className="space-y-2" data-testid="shots-loading">
+        <div className="shrink-0 space-y-2" data-testid="shots-loading">
           {[0, 1, 2, 3, 4].map((row) => (
             <Skeleton key={row} className="h-10 w-full" />
           ))}
@@ -276,17 +279,17 @@ export function ShotsPage() {
         // does, and a row of columns wider than the page scrolls sideways.
         // Centred in the page, so the room the columns leave is shared out on
         // both sides rather than left as a gap on the right.
-        <div className="mx-auto w-fit max-w-full space-y-3">
+        <div className="mx-auto flex min-h-0 w-fit max-w-full flex-col gap-3">
           {/* `w-0 min-w-full`: as wide as the table and no wider, so a long
               row of Recipes wraps instead of widening the box past the last
               column. */}
-          <RecipeChatBar recipes={recipes.data?.items ?? []} className="w-0 min-w-full" />
+          <RecipeChatBar recipes={recipes.data?.items ?? []} className="w-0 min-w-full shrink-0" />
           {/* The scroll container is the window `useVirtualRows` measures, so
               it owns a height rather than growing with its content. */}
           <div
             ref={scrollRef}
             data-testid="shots-scroll"
-            className="max-h-[70vh] overflow-auto rounded-lg border border-border"
+            className="min-h-0 overflow-auto rounded-lg border border-border"
           >
             <ShotsTable
               shots={rows}
@@ -304,7 +307,7 @@ export function ShotsPage() {
               onCurves={chooseCurves}
             />
           </div>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex shrink-0 items-center justify-between gap-3">
             <p className="text-muted-foreground text-xs">
               Showing {rows.length} of {total}
             </p>
@@ -322,6 +325,7 @@ export function ShotsPage() {
         </div>
       ) : (
         <EmptyState
+          className="shrink-0"
           icon={Coffee}
           title={
             activeFilterCount(filters) > 0
@@ -336,8 +340,8 @@ export function ShotsPage() {
               : onlyDiscarded
                 ? "Every shot in the archive is discarded. Untick Hide discarded to see them."
                 : sync.data?.configured
-                  ? "Press Sync in the top bar, or drop exported files here."
-                  : "Set the machine's address in Settings, or drop exported files here."
+                  ? "Press Sync in the top bar, or press Import."
+                  : "Set the machine's address in Settings, or press Import."
           }
         />
       )}

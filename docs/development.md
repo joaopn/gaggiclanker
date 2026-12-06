@@ -64,11 +64,12 @@ uv run gaggiclanker import tests/fixtures/exports       # or any folder, file or
 uv run gaggiclanker import ~/exports --replace          # overwrite what is already stored
 ```
 
-The same thing is `POST /api/import` and the strip at the top of the **Shots**
-page: drop a folder of exports on it, or press **Choose files**, and it reports
-what each file did. Importing the same shot twice is a no-op, and a file that
-does not parse is reported on its own — the rest of the batch still lands. A
-profile export dropped on the **Profiles** page lands the same way.
+The same thing is `POST /api/import` and the **Import** button on the **Shots**
+page: press it to choose files, or drag a folder of exports onto it, and a
+report under the header says what each file did. Importing the same shot twice
+is a no-op, and a file that does not parse is reported on its own — the rest of
+the batch still lands. A profile export dropped on the **Profiles** page lands
+the same way.
 
 The whole offline suite runs against it, so "works against the fake" means
 rather more than it usually does. `scripts/sim.sh test` is the next step up: it

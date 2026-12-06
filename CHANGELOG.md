@@ -13,6 +13,13 @@ database.
 
 ## [Unreleased]
 
+### The Shots page fits the window
+
+- The shots list scrolls inside its own box and the window no longer scrolls, so there is one scroll bar instead of two. A short list ends at its last row; a very short window falls back to scrolling the page as a whole.
+- The header is one line. The counts line ("213 archived · 23,690 samples · Last sync 31 seconds ago") is gone: the counts are on the Device page's sync card. **Hide discarded** is at the start of the button line, before Filters.
+- The drop strip is an **Import** button at the end of the button line. Files dropped on the button import too, and the per-file report appears under the header.
+- No database change.
+
 ### The agent can propose going back to an earlier version
 
 - In a Recipe's chat the agent can now propose going back to an earlier version as a card ("Go back to v1.1") with its reason. **Accept** does exactly what **Go back to this version** does on the Recipe page: no version is written, the Recipe is on that version again with its shots, prediction and outcome, the reason becomes the note of the revert, and the profile goes back to the version that one brews (refused as Make active would refuse it). A grade the agent proposed for the version you leave is recorded with it while its outcome is open. **Decline** works as on a change.

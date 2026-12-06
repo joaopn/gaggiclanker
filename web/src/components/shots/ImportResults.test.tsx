@@ -2,8 +2,9 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportResult, ImportSummary } from "@/api/types";
-import { ImportDropZone } from "@/components/shots/ImportDropZone";
+import { ImportButton } from "@/components/shots/ImportButton";
 import { ImportResults } from "@/components/shots/ImportResults";
+import { useImportFiles } from "@/hooks/useImport";
 import { renderWithQueryClient, setupUser } from "@/test/renderWithQueryClient";
 
 /**
@@ -128,20 +129,25 @@ describe("ImportResults", () => {
   });
 });
 
-describe("ImportDropZone", () => {
+/** The page owns the mutation; this stands in for it. */
+function ImportHarness() {
+  return <ImportButton importFiles={useImportFiles()} />;
+}
+
+describe("ImportButton", () => {
   it("surfaces a request that failed outright rather than showing an empty list", async () => {
     // Nothing was imported, so there is no per-file list to show — the toast
-    // carries the reason. The strip stays, so the retry is one click away.
+    // carries the reason. The button stays, so the retry is one click away.
     importFiles.mockRejectedValue(new Error("Upload exceeds the 50 MB limit"));
 
-    renderWithQueryClient(<ImportDropZone />);
+    renderWithQueryClient(<ImportHarness />);
 
     const file = new File(['{"id":"000101"}'], "huge.json", { type: "application/json" });
-    fireEvent.drop(screen.getByTestId("shots-dropzone"), { dataTransfer: { files: [file] } });
+    fireEvent.drop(screen.getByTestId("shots-import"), { dataTransfer: { files: [file] } });
 
     await waitFor(() => expect(importFiles).toHaveBeenCalled());
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Upload exceeds the 50 MB limit"));
     expect(screen.queryByTestId("import-result")).not.toBeInTheDocument();
-    expect(screen.getByTestId("shots-dropzone")).toBeInTheDocument();
+    expect(screen.getByTestId("shots-import")).toBeInTheDocument();
   });
 });

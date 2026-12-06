@@ -282,27 +282,6 @@ beforeEach(() => {
   });
 });
 
-/** One finished shot pass, as the ledger records it. */
-function shotRun(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 7,
-    kind: "backfill",
-    status: "ok",
-    trigger: "manual",
-    started_at: "2026-03-04T08:00:00.000Z",
-    finished_at: "2026-03-04T08:00:20.000Z",
-    shots_seen: 12,
-    shots_inserted: 3,
-    shots_updated: 1,
-    shots_quarantined: 0,
-    profiles_changed: 0,
-    notes_synced: 0,
-    errors: 0,
-    error: null,
-    ...overrides,
-  };
-}
-
 describe("ShotsPage", () => {
   it("renders a row per shot with what the default columns need", async () => {
     getShots.mockResolvedValue(listData([shot()]));
@@ -472,17 +451,6 @@ describe("ShotsPage", () => {
     expect(await screen.findByText("no clock")).toBeInTheDocument();
   });
 
-  it("shows the archive counts from the sync status", async () => {
-    getShots.mockResolvedValue(listData([shot()]));
-
-    renderWithQueryClient(<ShotsPage />);
-
-    await waitFor(() => {
-      expect(screen.getByText(/2 archived/)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/1 quarantined/)).toBeInTheDocument();
-  });
-
   it("points an empty archive at the two ways of filling it", async () => {
     getShots.mockResolvedValue(listData([]));
     getSyncStatus.mockResolvedValue(
@@ -493,17 +461,7 @@ describe("ShotsPage", () => {
 
     expect(await screen.findByText("No shots archived yet")).toBeInTheDocument();
     expect(screen.getByText(/Set the machine's address in Settings/)).toBeInTheDocument();
-    expect(screen.getByTestId("shots-dropzone")).toBeInTheDocument();
-  });
-
-  it("says the archive has never been synced", async () => {
-    // Nothing fills the archive on its own, so "never pulled" next to a
-    // configured machine is the sentence that answers "where are my shots".
-    getShots.mockResolvedValue(listData([shot()]));
-
-    renderWithQueryClient(<ShotsPage />);
-
-    expect(await screen.findByText(/Never synced/)).toBeInTheDocument();
+    expect(screen.getByTestId("shots-import")).toBeInTheDocument();
   });
 
   it("fetches a sparkline per row, thinned, once the Curve column is on", async () => {
@@ -2672,7 +2630,7 @@ describe("ShotsPage filters", () => {
 });
 
 describe("ShotsPage hide discarded", () => {
-  it("hides discarded shots by default, ticked, on its own line under the buttons", async () => {
+  it("hides discarded shots by default, ticked, first on the buttons line", async () => {
     getShots.mockResolvedValue(listData([shot()]));
     renderWithQueryClient(<ShotsPage />);
 
@@ -2683,13 +2641,10 @@ describe("ShotsPage hide discarded", () => {
         expect.objectContaining({ include_discarded: false }),
       ),
     );
-    // Not in the button row: after it, in the same right-aligned column.
+    // On the buttons line, before the buttons.
     const controls = screen.getByTestId("shots-list-controls");
-    const line = screen.getByTestId("shots-view-line");
-    expect(controls).not.toContainElement(box);
-    expect(line).toContainElement(box);
-    expect(controls.nextElementSibling).toBe(line);
-    expect(line.parentElement).toHaveClass("flex-col", "items-end");
+    expect(controls).toContainElement(box);
+    expect(controls.firstElementChild).toContainElement(box);
     expect(within(controls).getByTestId("filters-button")).toBeInTheDocument();
   });
 
@@ -3513,29 +3468,20 @@ describe("ShotsPage sync", () => {
     getSyncStatus.mockResolvedValue(statusData({ counts: { ...EMPTY_COUNTS } }));
     renderWithQueryClient(<ShotsPage />);
     expect(
-      await screen.findByText("Press Sync in the top bar, or drop exported files here."),
+      await screen.findByText("Press Sync in the top bar, or press Import."),
     ).toBeInTheDocument();
-  });
-
-  it("says when the archive was last synced", async () => {
-    getShots.mockResolvedValue(listData([shot()]));
-    getSyncStatus.mockResolvedValue(statusData({ last_runs: { backfill: shotRun() } }));
-
-    renderWithQueryClient(<ShotsPage />);
-
-    expect(await screen.findByText(/Last sync/)).toBeInTheDocument();
   });
 });
 
-describe("ShotsPage drop zone", () => {
-  it("imports the files that are dropped on it and reports the batch", async () => {
+describe("ShotsPage import button", () => {
+  it("imports the files that are dropped on the button and reports the batch", async () => {
     getShots.mockResolvedValue(listData([shot()]));
 
     renderWithQueryClient(<ShotsPage />);
     await listed();
 
     const file = new File(['{"id":"000101"}'], "shot.json", { type: "application/json" });
-    const zone = screen.getByTestId("shots-dropzone");
+    const zone = screen.getByTestId("shots-import");
     fireEvent.drop(zone, { dataTransfer: { files: [file] } });
 
     await waitFor(() => expect(importFiles).toHaveBeenCalled());
@@ -3584,7 +3530,7 @@ describe("ShotsPage drop zone", () => {
     await listed();
 
     const file = new File(['{"id":"000101"}'], "shot.json", { type: "application/json" });
-    fireEvent.drop(screen.getByTestId("shots-dropzone"), { dataTransfer: { files: [file] } });
+    fireEvent.drop(screen.getByTestId("shots-import"), { dataTransfer: { files: [file] } });
 
     const result = await screen.findByTestId("import-result");
     // Collapsed by default: one dropped file plus a table is noise.
@@ -3610,7 +3556,7 @@ describe("ShotsPage drop zone", () => {
 
     const input = screen.getByTestId("shots-import-input");
     expect(input).toHaveAttribute("accept", expect.stringContaining(".slog"));
-    expect(screen.getByRole("button", { name: "Choose files" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
   });
 });
 
