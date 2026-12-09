@@ -1335,6 +1335,29 @@ MAJOR_REASON_REFUSAL = (
 )
 
 
+#: The field the three tools that leave a version share, and the two sentences around it. The
+#: person's own word is the only thing that lifts the grade-first rule, so every refusal of it
+#: points the agent at that word and nowhere else.
+SKIP_GRADING_DESCRIPTION = (
+    "Only when the person has told you to make this change without grading the current "
+    "version first: their instruction, quoted in their own words. It lifts the rule that the "
+    "current version's prediction must be graded first; the card shows it and the version "
+    "stays ungraded."
+)
+SKIP_GRADING_HINT = (
+    "If the person has told you to go ahead without grading, call again with skip_grading "
+    "quoting their words."
+)
+SKIP_GRADING_USED = (
+    " The current version stays ungraded at the person's word: say so in your answer, and that "
+    "it can still be graded on the Recipe page."
+)
+SKIP_GRADING_NOT_NEEDED = (
+    " skip_grading was not needed here (the current version's outcome is not open), so it was "
+    "not stored."
+)
+
+
 def _major_suggestion(suggest_major: bool, major_reason: str) -> tuple[bool, str]:
     """The agent's major suggestion as stored, or its refusal.
 
@@ -1421,6 +1444,11 @@ class ProposeVersionInput(_Model):
         max_length=500,
         description=f"With suggest_major: why, in at least {PREDICTION_MIN_CHARS} characters.",
     )
+    skip_grading: str | None = Field(
+        default=None,
+        max_length=500,
+        description=SKIP_GRADING_DESCRIPTION,
+    )
 
 
 class ProposeVersionOutput(_Model):
@@ -1458,7 +1486,8 @@ class ProposeVersionOutput(_Model):
         "required — say what should differ, by roughly how much, on which recorded "
         "measure, compared with which version. One change at a time; two need "
         "combined_reason. It is refused while this version's own prediction has not been "
-        "graded, and while another proposal is already waiting. There is no temperature "
+        "graded (unless the person has told you to go ahead without grading: skip_grading), "
+        "and while another proposal is already waiting. There is no temperature "
         "here: the machine brews at the temperature the profile states, so a temperature "
         "change is a profile change — use draft_profile, and the person approves it on its "
         "card (with writes on, approving syncs it to the machine). The drink and how it is made "
@@ -1542,6 +1571,7 @@ async def propose_recipe_version(
         "combined_reason": combined,
         "suggest_major": suggest_major,
         "major_reason": major_reason,
+        "skip_grading": args.skip_grading,
     }
     # Omitted means "against the version this is a change to", which is what the
     # repository defaults to; passing None through would mean "against nothing".
@@ -1580,6 +1610,8 @@ async def propose_recipe_version(
         )
         + ". Do not name the new version as if it were decided."
     )
+    if args.skip_grading is not None and args.skip_grading.strip():
+        note += SKIP_GRADING_USED if stored.skip_grading is not None else SKIP_GRADING_NOT_NEEDED
     if len(groups) > 1:
         note += (
             f" You have proposed {_and(groups)} together, so say plainly that the prediction "
@@ -1634,6 +1666,11 @@ class ProposeRollbackInput(_Model):
             "conversation of the version gone back to reads."
         ),
     )
+    skip_grading: str | None = Field(
+        default=None,
+        max_length=500,
+        description=SKIP_GRADING_DESCRIPTION,
+    )
 
 
 class ProposeRollbackOutput(_Model):
@@ -1665,7 +1702,8 @@ class ProposeRollbackOutput(_Model):
         "the person continues in that version's conversation. It is the way back when the next "
         "step is an earlier version; never propose a new version that repeats one. A reason is "
         "required. While this version's outcome is open, propose its grade first with "
-        "propose_outcome in the same answer: accepting the rollback records it. It is refused "
+        "propose_outcome in the same answer: accepting the rollback records it, unless the "
+        "person has told you to go back without grading (skip_grading). It is refused "
         "while another proposal is already waiting."
     ),
 )
@@ -1714,6 +1752,7 @@ async def propose_rollback(ctx: ToolContext, args: ProposeRollbackInput) -> Prop
             rollback=RollbackPatch(to_version_id=target.id),
             reason=reason,
             thread_id=ctx.thread_id,
+            skip_grading=args.skip_grading,
         ),
     )
     if result.refused is not None:
@@ -1740,6 +1779,8 @@ async def propose_rollback(ctx: ToolContext, args: ProposeRollbackInput) -> Prop
     )
     if records_grade:
         note += f" Accepting it also records the grade you proposed for {base.version_label}."
+    if args.skip_grading is not None and args.skip_grading.strip():
+        note += SKIP_GRADING_USED if stored.skip_grading is not None else SKIP_GRADING_NOT_NEEDED
     if activates is not None:
         note += (
             f" Accepting it also makes {activates.profile_name} {activates.version_label} "
@@ -1795,7 +1836,7 @@ async def _rollback_refusal(
         return (
             f"{number}'s prediction has not been graded yet, and going back would leave it open. "
             "Propose its outcome first (propose_outcome) and then propose going back in the "
-            "same answer: accepting the rollback records the grade."
+            "same answer: accepting the rollback records the grade. " + SKIP_GRADING_HINT
         )
     return await _proposal_refusal(recipes, recipe_id, result)
 
@@ -1829,7 +1870,7 @@ async def _proposal_refusal(
             f"{number}'s prediction has not been graded yet, so there is nothing settled to "
             "build the next change on. Propose its outcome first (propose_outcome) and then "
             "propose the change in the same answer, or ask for another shot on the same version "
-            "and say what you expect from it."
+            "and say what you expect from it. " + SKIP_GRADING_HINT
         )
     if result.refused == "bad_compare":
         return (
@@ -2457,6 +2498,11 @@ class DraftProfileInput(_Model):
         max_length=500,
         description=f"With suggest_major: why, in at least {PREDICTION_MIN_CHARS} characters.",
     )
+    skip_grading: str | None = Field(
+        default=None,
+        max_length=500,
+        description=SKIP_GRADING_DESCRIPTION,
+    )
     signature: list[ExpectationInput] = Field(
         default_factory=list,
         max_length=SIGNATURE_MAX_EXPECTATIONS,
@@ -2543,7 +2589,8 @@ def _merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
         "new "
         "profile means a new Recipe, which is a Duplicate), and a profile change IS a change to "
         "the experiment, so a prediction is required and the same rules apply as to any other "
-        "change: not while this version's own prediction is ungraded, and not while a "
+        "change: not while this version's own prediction is ungraded (unless the person has "
+        "told you to go ahead without grading: skip_grading), and not while a "
         "proposal is already waiting. " + MAJOR_MEANING
     ),
     timeout_s=30.0,
@@ -2614,7 +2661,7 @@ async def draft_profile(ctx: ToolContext, args: DraftProfileInput) -> DraftProfi
     )
     if ctx.scope.kind == "recipe":
         recipe_id = _resolve_recipe(ctx, None)
-        compares_to = await _draft_experiment(ctx, recipe_id, args, prediction)
+        compares_to, skipped = await _draft_experiment(ctx, recipe_id, args, prediction)
         names = await next_names(ctx.db, recipe_id)
         note += (
             " It is also a change to this experiment, so your prediction is recorded on the "
@@ -2625,6 +2672,10 @@ async def draft_profile(ctx: ToolContext, args: DraftProfileInput) -> DraftProfi
             + (", and your suggestion of major is shown with your reason" if suggest_major else "")
             + "."
         )
+        if skipped:
+            note += SKIP_GRADING_USED
+        elif args.skip_grading is not None and args.skip_grading.strip():
+            note += SKIP_GRADING_NOT_NEEDED
 
     document = _merge(
         stored_document(version, await ProfilesRepository(ctx.db).name_of(version)), args.patch
@@ -2730,14 +2781,18 @@ async def _recipes_profile_base(ctx: ToolContext, args: DraftProfileInput) -> in
 
 async def _draft_experiment(
     ctx: ToolContext, recipe_id: int, args: DraftProfileInput, prediction: str
-) -> int | None:
+) -> tuple[int | None, bool]:
     """The rules a profile change owes inside a Recipe's conversation.
 
     The same three the proposal tool applies, in the same words, because they
     are the same rule and a model that met one of them phrased differently
     would read them as two: a change needs a prediction, the current version's
-    own prediction has to have been graded first, and one change waits for the
-    person before the next is put in front of them.
+    own prediction has to have been graded first (unless the person said to go
+    ahead without), and one change waits for the person before the next is put
+    in front of them.
+
+    Returns the version the prediction is compared to, and whether the person's word
+    to skip the grade was what let the draft through.
     """
     if len(prediction) < PREDICTION_MIN_CHARS:
         raise ValueError(
@@ -2748,13 +2803,17 @@ async def _draft_experiment(
         )
     recipes = RecipesRepository(ctx.db)
     current = await recipes.current_version(recipe_id)
+    skipped = False
     if current is not None and await RecipeProposalsRepository(ctx.db).outcome_blocks(current):
-        raise ValueError(
-            f"{current.version_label}'s prediction has not been graded yet, so there is nothing "
-            "settled to build the next change on. Propose its outcome first (propose_outcome) "
-            "and then draft the change in the same answer, or ask for another shot on the "
-            "same version and say what you expect from it."
-        )
+        if args.skip_grading is None or not args.skip_grading.strip():
+            raise ValueError(
+                f"{current.version_label}'s prediction has not been graded yet, so there is "
+                "nothing settled to build the next change on. Propose its outcome first "
+                "(propose_outcome) and then draft the change in the same answer, or ask for "
+                "another shot on the same version and say what you expect from it. "
+                + SKIP_GRADING_HINT
+            )
+        skipped = True
     waiting = await RecipeProposalsRepository(ctx.db).waiting(recipe_id)
     if waiting is not None:
         raise ValueError(
@@ -2770,14 +2829,14 @@ async def _draft_experiment(
         # change to what is being brewed now. Not the version this conversation
         # is about — a conversation opened on v4 and still going after v6 was
         # recorded would otherwise predict against a recipe two changes old.
-        return current.id if current is not None else None
+        return (current.id if current is not None else None), skipped
     if await recipes.version_of_recipe(recipe_id, compares_to) is None:
         raise ValueError(
             "compares_to_version_id is not a version of this Recipe. Name one of this Recipe's own "
             "versions, or leave it out to compare against the version this conversation is "
             "about."
         )
-    return compares_to
+    return compares_to, skipped
 
 
 class InitialProfileInput(_Model):

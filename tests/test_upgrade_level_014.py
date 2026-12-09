@@ -23,6 +23,9 @@ from tests.test_restore_check import ROUTE, upload
 
 NOW = datetime(2026, 11, 16, 12, 0, 0, tzinfo=UTC)
 
+#: What this step must produce, now that a later step may move the schema file on.
+LEVEL_FOURTEEN = schema.describe_sql(frozen_schema_sql(14))
+
 LONG_AGO = "2026-11-01T10:00:00.000Z"
 
 #: (name, recipe state, on_machine, starred, row deleted): the state of the profile's Recipe,
@@ -137,7 +140,9 @@ def test_only_the_live_rows_of_archived_recipes_that_were_on_are_switched_off(
     kept = _read(path, KEPT)
     before = {label: (on, at) for label, on, at in _read(path, SWITCH)}
 
-    report = upgrade_database_file(path, tmp_path, steps=STEPS, now=NOW)
+    report = upgrade_database_file(
+        path, tmp_path, steps=STEPS[:14], expected=LEVEL_FOURTEEN, now=NOW
+    )
 
     assert report is not None and (report.from_level, report.to_level) == (13, 14)
     assert report.steps[0].counts == {"archived_profiles_switched_off": 2}

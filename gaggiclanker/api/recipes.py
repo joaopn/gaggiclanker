@@ -405,6 +405,10 @@ class RecipeProposalDetail(BaseModel):
     #: card says so. NULL when nothing is waiting, and on a change that has
     #: already been answered.
     records_outcome: OutcomeProposalRow | None = None
+    #: The person's own words telling the agent to make this change without grading the version
+    #: it leaves: set only on a waiting card whose Accept goes on past that ungraded version at
+    #: their word, and the version stays ungraded. NULL otherwise.
+    skips_grading: str | None = None
     created_at: str
     decided_at: str | None = None
 
@@ -830,6 +834,11 @@ async def _proposal_detail(
         records_outcome=(
             await proposals.outcomes.waiting_for_version(row.base_version_id)
             if row.status == "proposed" and await proposals.records_a_grade(row)
+            else None
+        ),
+        skips_grading=(
+            row.skip_grading
+            if row.status == "proposed" and await proposals.skips_a_grade(row)
             else None
         ),
         created_at=row.created_at,

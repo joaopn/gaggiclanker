@@ -28,6 +28,12 @@ database.
 - The drop strip is an **Import** button at the end of the button line. Files dropped on the button import too, and the per-file report appears under the header.
 - No database change.
 
+### Tell the agent to change a version without grading it first
+
+- In a Recipe's chat you can now tell the agent to make a change, go back to an earlier version, or draft a profile change without grading the current version first, and it does. Before, a version whose shots were all discarded could be neither graded nor left by the agent. The card shows your words, accepting it leaves the current version ungraded, and it can still be graded later on the Recipe page. The agent no longer suggests un-discarding or rating a shot only so that a grade can go through; with no counted shot it says there is nothing to grade and asks whether to go ahead.
+- Database: one empty column added to the proposals (`skip_grading`), carried forward by the upgrade at start, which backs the database up first. Every existing card has no such words, which is what empty means. Nothing to do.
+- If you edited the `chat-recipe` prompt in Settings → Prompts, you keep your text and do not get the new rule until you reset it.
+
 ### The agent can propose going back to an earlier version
 
 - In a Recipe's chat the agent can now propose going back to an earlier version as a card ("Go back to v1.1") with its reason. **Accept** does exactly what **Go back to this version** does on the Recipe page: no version is written, the Recipe is on that version again with its shots, prediction and outcome, the reason becomes the note of the revert, and the profile goes back to the version that one brews (refused as Make active would refuse it). A grade the agent proposed for the version you leave is recorded with it while its outcome is open. **Decline** works as on a change.

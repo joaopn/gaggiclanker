@@ -85,6 +85,8 @@ A next-version card appears in the conversation and again above the experiment l
 
 While the current version's own prediction is still ungraded the agent cannot propose the next change at all: it grades that one with you, or asks for another shot on the same version, which needs no new version.
 
+You can lift that rule in your own words: tell the agent to make the change without grading, or to skip the grade, and it passes your words to the proposal as `skip_grading` (on `propose_recipe_version`, `propose_rollback` and `draft_profile`). The card shows them, Accept goes on past the ungraded version without recording a grade, and the version stays ungraded and can still be graded on the Recipe page. Nothing else about the rule changes, and the agent is told never to ask you to un-discard or rate a shot only so that a grade can go through.
+
 A profile change is a change to the version too, so a draft proposed inside a Recipe's conversation carries a prediction and obeys the same rules. It lands on the Profiles page as a proposal inside its profile: you read the diff and make it active (one click, which approves it), and the Recipe records the new version, with the prediction, in the same step.
 
 **Accept** on a card in the conversation also tells the agent, as your next message ("Accepted: your proposed change (Grind 2 → 1) is now version 2 of this Recipe"), and it answers by sending you to a new conversation for the new version; the one you are in stays with the version it was opened on. **Decline** tells it too, with your reason ("Declined: the dose is not the problem", or "Declined: no reason given."), and it answers in the same conversation without sending that card again. Answering on the Recipe page tells no conversation.

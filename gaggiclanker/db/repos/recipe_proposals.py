@@ -130,6 +130,17 @@ type ProposalKind = Literal["change", "design", "rollback"]
 #: the accept (:meth:`RecipeProposalsRepository.records_a_grade`).
 _LEAVES_THE_VERSION: frozenset[str] = frozenset({"change", "rollback"})
 
+
+def _skips_the_grade(proposal: RecipeProposalRow, base: RecipeVersionRow, *, waiting: bool) -> bool:
+    """The rule behind :meth:`RecipeProposalsRepository.skips_a_grade`, on values already read."""
+    return (
+        proposal.skip_grading is not None
+        and proposal.kind in _LEAVES_THE_VERSION
+        and base.outcome_state == "open"
+        and not waiting
+    )
+
+
 #: How long a rollback's reason must be, at least: it is the revert's note, the line the
 #: conversation of the version gone back to reads, so it has to say why.
 ROLLBACK_REASON_MIN = 20
@@ -255,6 +266,17 @@ class ProposalWrite(BaseModel):
     #: "Major change" box, never a decision: the person's Accept says which.
     suggest_major: bool = False
     major_reason: str = Field(default="", max_length=500)
+    #: The person's own words telling the agent to make this change without grading the version
+    #: it leaves. Blank counts as absent. Stored only when it actually lifted the block (see
+    #: :meth:`RecipeProposalsRepository.create`); meaningful on the kinds that leave a version.
+    skip_grading: str | None = Field(default=None, max_length=500)
+
+    @field_validator("skip_grading")
+    @classmethod
+    def _blank_is_absent(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
     @model_validator(mode="after")
     def _kind_decides_what_is_owed(self) -> ProposalWrite:
@@ -334,6 +356,9 @@ class RecipeProposalRow(BaseModel):
     #: The agent's suggestion that this is a major version, and its reason.
     suggest_major: bool = False
     major_reason: str = ""
+    #: The person's words telling the agent to leave the base version ungraded; ``None`` on a
+    #: card that needed no such word.
+    skip_grading: str | None = None
     status: ProposalStatus = "proposed"
     decline_note: str = ""
     resulting_version_id: int | None = None
@@ -712,6 +737,20 @@ class RecipeProposalsRepository(Repository):
             and await self.outcomes.waiting_for_version(base.id) is not None
         )
 
+    async def skips_a_grade(self, proposal: RecipeProposalRow) -> bool:
+        """Whether accepting this card goes on past an ungraded base version at the person's word.
+
+        The twin of :meth:`records_a_grade`, for the case with no waiting grade: the card carries
+        ``skip_grading``, leaves the version, and the base version's outcome is still open with
+        nothing proposed for it. The card's line and the accept itself both ask this rule.
+        """
+        base = await self.recipes.get_version(proposal.base_version_id)
+        return base is not None and _skips_the_grade(
+            proposal,
+            base,
+            waiting=await self.outcomes.waiting_for_version(base.id) is not None,
+        )
+
     async def rollback_activates(self, proposal: RecipeProposalRow) -> RollbackActivates | None:
         """What accepting this rollback would also make active on the profile list, when it would
         (the version it goes back to brews another version of the Recipe's profile than the
@@ -809,11 +848,15 @@ class RecipeProposalsRepository(Repository):
             replaced = existing if existing is not None and existing.kind == "design" else None
             if existing is not None and replaced is None:
                 return ProposalWriteResult(refused="already_waiting", waiting=existing)
+            skip_grading: str | None = None
             if spec.kind in _LEAVES_THE_VERSION and await self.outcome_blocks(current):
                 # Open, and nobody has even proposed how it went. A grade the
                 # agent has proposed and the person has not answered unlocks
                 # the next change, because accepting that change records it.
-                return ProposalWriteResult(refused="outcome_open")
+                if spec.skip_grading is None:
+                    return ProposalWriteResult(refused="outcome_open")
+                # The person's word lifts it, and is stored only now, when it was needed.
+                skip_grading = spec.skip_grading
             compares_to = (
                 spec.compares_to_version_id
                 if "compares_to_version_id" in spec.model_fields_set
@@ -886,10 +929,10 @@ class RecipeProposalsRepository(Repository):
                 INSERT INTO recipe_version_proposals
                     (recipe_id, thread_id, base_version_id, patch_json, reason, prediction,
                      compares_to_version_id, combined_reason, kind, draft_id,
-                     suggest_major, major_reason, status, created_at)
+                     suggest_major, major_reason, skip_grading, status, created_at)
                 VALUES (:recipe_id, :thread_id, :base_version_id, :patch_json, :reason, :prediction,
                         :compares_to_version_id, :combined_reason, :kind, :draft_id,
-                        :suggest_major, :major_reason, 'proposed', :created_at)
+                        :suggest_major, :major_reason, :skip_grading, 'proposed', :created_at)
                 """,
                 {
                     "recipe_id": recipe_id,
@@ -909,6 +952,7 @@ class RecipeProposalsRepository(Repository):
                     "draft_id": spec.draft_id,
                     "suggest_major": int(suggest_major),
                     "major_reason": major_reason,
+                    "skip_grading": skip_grading,
                     "created_at": now,
                 },
             )
@@ -997,7 +1041,12 @@ class RecipeProposalsRepository(Repository):
                     if leaves and current.outcome_state == "open"
                     else None
                 )
-                if leaves and current.outcome_state == "open" and grade is None:
+                if (
+                    leaves
+                    and current.outcome_state == "open"
+                    and grade is None
+                    and not _skips_the_grade(proposal, current, waiting=False)
+                ):
                     return ProposalWriteResult(refused="outcome_open", proposal=proposal)
                 if proposal.kind == "design" and not await self._draft_still_stands(proposal):
                     # The twin of `bad_draft` at create: the card's profile was

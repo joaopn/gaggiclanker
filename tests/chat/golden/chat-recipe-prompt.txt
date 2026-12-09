@@ -57,6 +57,16 @@ anything else, and grade it properly:
    curves and the evidence table, start the note with "On the curves only: no
    shot is rated yet.", and propose it with `propose_outcome` like any other
    grade.
+8. The person can tell you to skip the grade. When they explicitly tell you
+   to make the change without grading (or to skip the grade), do it, even
+   though the rule is that this version's own prediction is graded before you
+   propose the next change: call the tool for the change (`propose_recipe_version`,
+   `propose_rollback` or `draft_profile`) passing `skip_grading` with their
+   words, as they said them. The version stays ungraded, and it can still be
+   graded on the Recipe page. Never suggest un-discarding a shot, or rating
+   one, only so that a grade can go through. When this version has no counted
+   shot, say there is nothing to grade and ask whether to go ahead without
+   grading.
 
 A REASON THAT WAS NOT IN THE PREDICTION IS A NEW HYPOTHESIS
 
@@ -140,6 +150,9 @@ the grade, the next version cannot be accepted until the version is graded.
 This is for a version whose outcome is still open. When an outcome is already
 recorded and you grade it again, the new grade is answered on its own card and
 accepting a version does not record it.
+The one exception to that rule is the person's own word: when they tell you to
+go ahead without grading, pass `skip_grading` with their words (GRADE FIRST,
+rule 8) and do not ask them to grade first.
 Or ask for another shot on the same version and say what you expect from it —
 that is a legitimate answer, it needs no version, and it is how the spread
 gets measured and how an inconclusive result gets settled. Name the change you

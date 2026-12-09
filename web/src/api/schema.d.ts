@@ -8223,6 +8223,8 @@ export interface components {
             resulting_version_id?: number | null;
             /** Resulting Version Label */
             resulting_version_label?: string | null;
+            /** Skips Grading */
+            skips_grading?: string | null;
             /** @default proposed */
             status: components["schemas"]["ProposalStatus"];
             /**

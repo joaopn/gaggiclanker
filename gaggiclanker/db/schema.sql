@@ -630,7 +630,10 @@ CREATE TABLE recipe_version_proposals (
     kind TEXT NOT NULL DEFAULT 'change',
     draft_id INTEGER REFERENCES profile_drafts(id) ON DELETE SET NULL,
     suggest_major INTEGER NOT NULL DEFAULT 0 CHECK (suggest_major IN (0, 1)),
-    major_reason TEXT NOT NULL DEFAULT ''
+    major_reason TEXT NOT NULL DEFAULT '',
+    -- The person's own words when they told the agent to make this change without grading the
+    -- version it leaves first; NULL on every card that needed no such word.
+    skip_grading TEXT
 ) STRICT;
 CREATE UNIQUE INDEX idx_recipe_version_proposals_waiting
     ON recipe_version_proposals(recipe_id) WHERE status = 'proposed';
@@ -1419,4 +1422,4 @@ INSERT INTO sqlite_sequence (name, seq) VALUES
 -- database at another level as a different one, even when its structure is the same. It is the
 -- number of upgrade steps in `gaggiclanker/db/upgrades`: a database below it is carried forward
 -- by those steps at the app's start.
-PRAGMA user_version = 14;
+PRAGMA user_version = 15;

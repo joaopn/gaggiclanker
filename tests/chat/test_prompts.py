@@ -457,6 +457,28 @@ def test_the_recipe_prompt_says_how_to_swap_the_override_in_force() -> None:
     ) in text
 
 
+def test_the_recipe_prompt_lets_the_person_skip_the_grade_and_names_the_rule() -> None:
+    """The person's word to go ahead without grading, and the rule it is an exception to, in
+    the same sentence (the golden pins the whole prompt; this names the rule)."""
+    text = " ".join(
+        (Path(__file__).parents[2] / "gaggiclanker" / "prompts" / "chat-recipe.yaml")
+        .read_text()
+        .split()
+    )
+    assert (
+        "do it, even though the rule is that this version's own prediction is graded before you "
+        "propose the next change"
+    ) in text
+    assert "passing `skip_grading` with their words" in text
+    assert (
+        "Never suggest un-discarding a shot, or rating one, only so that a grade can go through."
+    ) in text
+    assert (
+        "When this version has no counted shot, say there is nothing to grade and ask whether "
+        "to go ahead without grading."
+    ) in text
+
+
 async def test_the_design_prompt_puts_the_roaster_s_numbers_before_the_rules(
     prompts: PromptService,
 ) -> None:
