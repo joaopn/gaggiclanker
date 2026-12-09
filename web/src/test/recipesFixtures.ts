@@ -458,6 +458,7 @@ export function proposal(overrides: Partial<RecipeProposal> = {}): RecipeProposa
     resulting_version_id: null,
     resulting_version_label: null,
     records_outcome: null,
+    skips_grading: null,
     created_at: "2026-03-01T09:00:00.000Z",
     decided_at: null,
     ...overrides,

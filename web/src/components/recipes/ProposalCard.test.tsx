@@ -223,6 +223,25 @@ describe("ProposalCard", () => {
     });
   });
 
+  describe("when the person told the agent to go on without grading the version", () => {
+    it("says accepting leaves the version ungraded and quotes the person's words", () => {
+      renderWithQueryClient(
+        <ProposalCard recipeId={3} proposal={proposal({ skips_grading: "just move on" })} />,
+      );
+
+      const line = screen.getByTestId("proposal-skips-grading");
+      expect(line).toHaveTextContent(
+        "Accepting leaves the current version ungraded: you said \u201Cjust move on\u201D.",
+      );
+      expect(line).toHaveTextContent("You can still grade it on the Recipe page.");
+    });
+
+    it("says nothing when the person said no such thing", () => {
+      renderWithQueryClient(<ProposalCard recipeId={3} proposal={proposal()} />);
+      expect(screen.queryByTestId("proposal-skips-grading")).not.toBeInTheDocument();
+    });
+  });
+
   it("says nothing is sent to the machine either way", () => {
     renderWithQueryClient(<ProposalCard recipeId={3} proposal={proposal()} />);
     expect(screen.getByTestId("proposal-card")).toHaveTextContent(

@@ -660,6 +660,17 @@ export function ProposalCard({
         </p>
       ) : null}
 
+      {/* The person's own words told the agent to go on past a version nobody graded:
+          said before the buttons, because Accept leaves that version ungraded. */}
+      {waiting && !design && shown.skips_grading ? (
+        <p className="mb-2 text-sm" data-testid="proposal-skips-grading">
+          Accepting leaves the current version ungraded: you said “{shown.skips_grading}”.
+          <span className="block text-muted-foreground text-xs">
+            You can still grade it on the Recipe page.
+          </span>
+        </p>
+      ) : null}
+
       {proposal.combined_reason ? (
         <p className="mb-2 text-muted-foreground text-xs" data-testid="proposal-combined">
           Two things move together: {proposal.combined_reason} The prediction cannot say which of
