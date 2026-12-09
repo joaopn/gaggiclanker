@@ -13,6 +13,15 @@ database.
 
 ## [Unreleased]
 
+### A Recipe's yield follows its profile's stop on the scale
+
+- When a Recipe's profile stops the shot on the scale, a version's yield must be that stop, and for a ratio stop its dose must be the profile's own dose. Saving anything else is refused with a message naming both numbers: on the Recipe page, for a new Recipe, a duplicate, a starting point, a design's first version and the agent's cards. Before, a version could say 27 g while the machine kept stopping at 32 g.
+- To change the yield of such a Recipe, change the profile's stop with a profile draft. When the Recipe follows the new profile version, the new version records the new stop as its yield (it used to keep the old one).
+- The Recipe chat drafts the profile instead of proposing a yield the machine would not pour, and stops telling you to stop the shot by hand on a profile that stops on the scale. If you edited the `chat-recipe` prompt in Settings → Prompts, you keep your text and do not get the new paragraph until you reset it.
+- Starting-point suggestions whose yield disagrees with their profile's stop are asked again before they reach you.
+- Versions already written are not changed. A change on top of a version that already disagrees with its profile is refused until the yield or the stop is put right.
+- No database change.
+
 ### Page titles in the top bar
 
 - The page's name is in the top bar, at the left, in the line with Sync. Hover it (or tab to it) and it shows the sentence that used to sit under the name, on Recipes, Profiles, Beans, Hardware, Taste wheel and Device. Below 640 px wide the name is not shown.

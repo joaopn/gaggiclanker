@@ -299,7 +299,12 @@ async def test_the_recipe_prompt_says_an_accepted_change_needs_nothing_on_the_ma
     )
 
     assert "An accepted change puts nothing on the machine" in system
-    assert "the grind, the dose or the yield needs nothing there" in system
+    assert "A change to the grind or the dose needs nothing there" in system
+    # A yield on a profile that stops on the scale is the profile's: the agent drafts the stop
+    # rather than telling the person to stop by hand while the machine stops at the old weight.
+    assert "the machine stops at the profile's stop whatever the Recipe says" in system
+    assert "a different yield is a `draft_profile` that moves the stop" in system
+    assert "Only on a profile with no stop on the scale does a yield change need nothing" in system
     assert "filed under the new version by themselves" in system
     assert "There is nothing to push, make active, stage or log, and no queue" in system
     assert "never describe a step this archive does not have" in system
