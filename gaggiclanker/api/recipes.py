@@ -614,6 +614,24 @@ def version_refused(exc: VersionRefused) -> AppError:
                 "message": "name the profile it was copied from",
             },
         )
+    if exc.refused == "yield_not_the_profiles":
+        return Conflict(
+            exc.message,
+            code=exc.code,
+            details={
+                "field": "target_yield_g",
+                "message": "the profile's stop on the scale decides the yield",
+            },
+        )
+    if exc.refused == "dose_not_the_profiles":
+        return Conflict(
+            exc.message,
+            code=exc.code,
+            details={
+                "field": "dose_g",
+                "message": "the profile's ratio stop is a ratio of its own dose",
+            },
+        )
     if exc.refused in (
         "profile_has_a_recipe",
         "other_profile",

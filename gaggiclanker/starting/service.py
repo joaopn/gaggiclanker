@@ -47,6 +47,7 @@ two options stay reachable.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -83,7 +84,12 @@ from gaggiclanker.llm.prompts import PromptService
 from gaggiclanker.llm.service import LlmService
 from gaggiclanker.llm.types import LlmMessage, LlmRequest, Ok
 from gaggiclanker.starting.context import StartingPointContext, build_context
-from gaggiclanker.starting.models import OPTION_KEYS, StartingPointOption, StartingPointResult
+from gaggiclanker.starting.models import (
+    OPTION_KEYS,
+    StartingPointOption,
+    StartingPointResult,
+    result_model_for,
+)
 
 __all__ = [
     "STARTING_POINT_EVENTS",
@@ -347,6 +353,12 @@ class StartingPointService:
         run_id = prepared.run.id
         bean_id = prepared.run.bean_id
         context = prepared.context
+        profiles = ProfilesRepository(self.db)
+        library: dict[int, Mapping[str, Any]] = {}
+        for version_id in sorted(context.profile_version_ids):
+            stored = await profiles.get_version(version_id)
+            if stored is not None and stored.profile is not None:
+                library[version_id] = stored.profile
 
         try:
             result = await self.llm.call_json(
@@ -355,7 +367,7 @@ class StartingPointService:
                         LlmMessage(role="system", content=prepared.system),
                         LlmMessage(role="user", content=prepared.user),
                     ],
-                    output_model=StartingPointResult,
+                    output_model=result_model_for(library),
                     model=prepared.model,
                     purpose="starting_point",
                     label="starting point",
@@ -721,6 +733,9 @@ class StartingPointService:
                 from_a_draft=draft is not None,
             )
         except VersionRefused as refused:
+            if refused.refused in ("yield_not_the_profiles", "dose_not_the_profiles"):
+                # The route names the field at fault, as the other routes that write a version do.
+                raise
             # The repository refuses from inside its transaction; this is the person's answer.
             raise Conflict(refused.message, code=refused.code) from None
         version_id = stored.current_version_id

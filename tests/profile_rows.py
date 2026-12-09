@@ -19,14 +19,23 @@ _FIXTURE = Path(__file__).resolve().parent / "fixtures" / "profiles" / "docs-med
 _counter = itertools.count(1)
 
 
-async def free_profile_version(db: Database, label: str | None = None) -> int:
+async def free_profile_version(
+    db: Database, label: str | None = None, *, stop: float | None = None
+) -> int:
     """A new profile on the list, switched off, with no Recipe: the version it has active.
 
     Each call makes another profile (its own label), so a test that makes several Recipes gives
-    each its own.
+    each its own. ``stop`` is where the document stops the shot on the scale (36 g when left out):
+    a Recipe version states the yield its profile stops at, so a test about another yield asks for
+    a profile that stops there.
     """
     document = json.loads(_FIXTURE.read_text())
     document["label"] = label or f"Profile {next(_counter)}"
+    if stop is not None:
+        for phase in document["phases"]:
+            for target in phase.get("targets") or []:
+                if target["type"] == "volumetric" and target["value"] == 36:
+                    target["value"] = stop
     version, _ = await ProfilesRepository(db).ensure_version(
         Profile.model_validate(document), owner=None
     )
@@ -86,3 +95,27 @@ async def another_version(db: Database, version_id: int, **changes: Any) -> int:
     )
     await ProfileBoardRepository(db).add_version(version.board_id, made.id, "edit")
     return made.id
+
+
+async def profile_stopping_at(db: Database, recipe_id: int, grams: float) -> int:
+    """Another version of the Recipe's profile that stops the shot on the scale at ``grams``: for a
+    test that needs a Recipe version stating another yield, since a version states the yield its
+    profile stops at. Every volumetric stop is capped at ``grams`` and the largest becomes it."""
+    from gaggiclanker.db.repos.recipes import RecipesRepository
+
+    current = await RecipesRepository(db).current_version(recipe_id)
+    assert current is not None and current.profile_version_id is not None
+    version = await ProfilesRepository(db).get_version(current.profile_version_id)
+    assert version is not None and version.profile is not None
+    phases: list[dict[str, Any]] = json.loads(json.dumps(version.profile["phases"]))
+    targets = [
+        target
+        for phase in phases
+        for target in phase.get("targets") or []
+        if target["type"] == "volumetric"
+    ]
+    largest = max(float(target["value"]) for target in targets)
+    for target in targets:
+        value = float(target["value"])
+        target["value"] = grams if value == largest else min(value, grams)
+    return await another_version(db, current.profile_version_id, phases=phases)

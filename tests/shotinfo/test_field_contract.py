@@ -59,7 +59,7 @@ from tests.lever_shot import (
     lever_shot,
     without_scale,
 )
-from tests.profile_rows import own_version
+from tests.profile_rows import own_version, profile_stopping_at
 from tests.recipes.conftest import make_shot
 from tests.recipes.test_api import data
 from tests.shotinfo.conftest import Archive
@@ -423,7 +423,12 @@ async def test_the_fields_route_serves_the_document_and_follows_the_filing(
 
     # Refiled under a version with a bigger target, the same shot reads another way.
     other = await recipes.add_version(
-        row.id, RecipeVersionPatch(target_yield_g=60.0, intent="a longer shot")
+        row.id,
+        RecipeVersionPatch(
+            target_yield_g=60.0,
+            intent="a longer shot",
+            profile_version_id=await profile_stopping_at(app.state.db, row.id, 60.0),
+        ),
     )
     assert other is not None
     assert await recipes.assign_shot(shot, other.id)

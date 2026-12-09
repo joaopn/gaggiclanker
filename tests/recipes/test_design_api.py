@@ -199,7 +199,7 @@ async def _card(app: FastAPI, recipe_id: int, thread_id: int) -> tuple[int, int,
     """An initial recipe waiting on a design: the proposal, its draft and its profile."""
     db = app.state.db
     base = await make_profile_version(db, "Library", owned=False)
-    drafted = await make_profile_version(db, "Designed [AI]", temperature=94, owned=False)
+    drafted = await make_profile_version(db, "Designed [AI]", temperature=94, owned=False, stop=40)
     draft = await ProfileDraftsRepository(db).create(
         ProfileDraftWrite(base_version_id=base, draft_version_id=drafted)
     )

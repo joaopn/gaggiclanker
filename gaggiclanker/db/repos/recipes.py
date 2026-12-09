@@ -70,7 +70,7 @@ from gaggiclanker.db.repos.base import utc_now
 from gaggiclanker.db.repos.pins import PinsRepository
 from gaggiclanker.db.repos.profile_board import BoardRowPatch, ProfileBoardRepository
 from gaggiclanker.db.repos.profile_drafts import ProfileDraftsRepository
-from gaggiclanker.db.repos.profiles import version_name_sql
+from gaggiclanker.db.repos.profiles import ProfilesRepository, version_name_sql
 from gaggiclanker.db.repos.shots import (
     NEEDS_RECIPE_SQL,
     RATING_BAND_SQL,
@@ -89,6 +89,11 @@ from gaggiclanker.db.repos.version_names import (
 from gaggiclanker.db.repository import Repository
 from gaggiclanker.domain.drinks import Drink, drink_label
 from gaggiclanker.domain.machine_names import machine_name
+from gaggiclanker.domain.profile_recipe import (
+    WeightStopRefusal,
+    weight_stop,
+    weight_stop_refusal,
+)
 from gaggiclanker.domain.ratio import brew_ratio
 from gaggiclanker.domain.recipes import version_label
 from gaggiclanker.domain.slog import FIELD_DEFS
@@ -523,6 +528,8 @@ type VersionRefusal = Literal[
     "other_profile",
     "not_the_active_version",
     "profile_deleted",
+    "yield_not_the_profiles",
+    "dose_not_the_profiles",
 ]
 
 #: Why a Recipe being designed cannot take the write asked of it. The last two
@@ -1827,6 +1834,7 @@ class RecipesRepository(Repository):
         """
         await self._refuse_a_pins_copy(values.get("profile_version_id"))
         await self._refuse_another_profile(recipe_id, values.get("profile_version_id"))
+        await self._refuse_the_profiles_stop(values)
         numbers = await next_numbers(self.db, recipe_id, major=major)
         payload: dict[str, Any] = {
             "recipe_id": recipe_id,
@@ -1913,6 +1921,36 @@ class RecipesRepository(Repository):
         if row is not None and row["owner"] != row["mine"]:
             raise VersionRefused("other_profile")
 
+    async def profile_stop_refusal(self, values: Mapping[str, Any]) -> WeightStopRefusal | None:
+        """Whether a version's dose and yield contradict the stop of the profile it names.
+
+        The machine stops where the profile says, so a version stating another yield (or, for a
+        ratio stop, another dose) would record a shot it cannot make. One rule
+        (:func:`~gaggiclanker.domain.profile_recipe.weight_stop_refusal`) for the write of a
+        version and for the creation of a proposal that would write one. A version naming no
+        profile has nothing to disagree with.
+        """
+        profile_version_id = values.get("profile_version_id")
+        if profile_version_id is None:
+            return None
+        profile = await ProfilesRepository(self.db).get_version(profile_version_id)
+        if profile is None:
+            return None
+        return weight_stop_refusal(
+            values.get("dose_g"), values.get("target_yield_g"), profile.profile
+        )
+
+    async def _refuse_the_profiles_stop(self, values: Mapping[str, Any]) -> None:
+        """Raise :class:`VersionRefused` for a version that contradicts its profile's stop."""
+        refusal = await self.profile_stop_refusal(values)
+        if refusal is not None:
+            raise VersionRefused(
+                "yield_not_the_profiles"
+                if refusal.field == "target_yield_g"
+                else "dose_not_the_profiles",
+                refusal.message,
+            )
+
     async def _refuse_a_pins_copy(self, profile_version_id: int | None) -> None:
         """No Recipe version names a pin's copy: the copy belongs to the pinned version for ever,
         and a second version brewing it would put two Recipes' shots on one frozen profile. Raised
@@ -1966,6 +2004,7 @@ class RecipesRepository(Repository):
                 "UPDATE recipes SET board_id = ? WHERE id = ?", (owner, current.recipe_id)
             )
         await self._refuse_another_profile(current.recipe_id, values["profile_version_id"])
+        await self._refuse_the_profiles_stop(values)
         await self.db.execute(
             """
             UPDATE recipe_versions
@@ -2519,11 +2558,12 @@ class RecipesRepository(Repository):
 
         The one place a Recipe follows its profile, called in the same transaction as every change
         of a profile's active version (a put, Make active, keeping the machine's side of a
-        conflict). Grind, dose and yield come from the Recipe's current version, and so does the
-        intent unless one is given; the version is a minor unless ``major`` says otherwise. A
-        prediction and the version it is compared to travel together (a draft argued in this
-        Recipe's chat). ``None`` when the profile has no Recipe, or the Recipe's current version
-        names the version already.
+        conflict). Grind, dose and yield come from the Recipe's current version, except that a
+        profile stopping the shot on the scale sets the yield (and a ratio stop the dose); the
+        intent is the current version's unless one is given; the version is a minor unless
+        ``major`` says otherwise. A prediction and the version it is compared to travel together
+        (a draft argued in this Recipe's chat). ``None`` when the profile has no Recipe, or the
+        Recipe's current version names the version already.
         """
         found = await self.recipe_of_profile(board_id)
         if found is None:
@@ -2540,6 +2580,15 @@ class RecipesRepository(Repository):
         }
         if prediction:
             fields["compares_to_version_id"] = compares_to_version_id
+        # The machine stops where the profile says, so a version following it records that stop
+        # (and, for a ratio stop, the dose it is a ratio of) rather than inheriting a number the
+        # new profile contradicts.
+        profile = await ProfilesRepository(self.db).get_version(profile_version_id)
+        stop = None if profile is None else weight_stop(profile.profile)
+        if stop is not None:
+            fields["target_yield_g"] = stop.yield_g
+            if stop.dose_g is not None:
+                fields["dose_g"] = stop.dose_g
         version_id = await self.append_version(
             found[0], RecipeVersionPatch(**fields), major=major, keep_proposal=keep_proposal
         )

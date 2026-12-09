@@ -45,7 +45,7 @@ async def _designed(app: FastAPI) -> RecipeRow:
 async def _card(app: FastAPI, row: RecipeRow, *, new: bool = True, name: str = "Soft Bloom") -> Any:
     """A first-recipe card whose profile is a draft (a new profile unless ``new`` is false)."""
     db = app.state.db
-    base = await make_profile_version(db, "Library profile", owned=False)
+    base = await make_profile_version(db, "Library profile", owned=False, stop=40)
     document = dict(await _document_of(db, base))
     document["label"] = name if new else "Library profile"
     document["temperature"] = float(document["temperature"]) + 1

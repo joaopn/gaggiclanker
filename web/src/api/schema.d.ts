@@ -2411,8 +2411,9 @@ export interface paths {
          *     starred), the new Recipe with its first version and the chosen insights, in one transaction.
          *     Refused, nothing written: 404; 422 for an empty Recipe name, an empty profile name when the
          *     version has a profile, a profile name when it has none, an insight that is not one of the
-         *     preview's, or a bean or grinder that is not there; 409 `DESIGNING`, `PROFILE_NAME_TAKEN` and
-         *     `PROFILE_POLICY_REFUSED`.
+         *     preview's, or a bean or grinder that is not there; 409 `DESIGNING`, `PROFILE_NAME_TAKEN`,
+         *     `PROFILE_POLICY_REFUSED` and, for a version whose yield or dose disagrees with its profile's
+         *     stop, `YIELD_NOT_THE_PROFILES` and `DOSE_NOT_THE_PROFILES`.
          */
         post: operations["duplicate_version_api_recipes__recipe_id__versions__version_id__duplicate_post"];
         delete?: never;

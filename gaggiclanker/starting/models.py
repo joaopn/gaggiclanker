@@ -49,18 +49,27 @@ refusal they asked for.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    model_validator,
+)
 
 from gaggiclanker.domain.models import Phase, Profile
 from gaggiclanker.domain.profile_policy import DEFAULT_BOUNDS, check, clamp
+from gaggiclanker.domain.profile_recipe import weight_stop_refusal
 
 __all__ = [
     "OPTION_KEYS",
     "OptionKey",
     "StartingPointOption",
     "StartingPointResult",
+    "result_model_for",
 ]
 
 #: The three options, in the order the cards are laid out. A literal rather
@@ -211,6 +220,43 @@ class StartingPointResult(BaseModel):
     def option(self, key: str) -> StartingPointOption | None:
         """The option with this key, or ``None``. What the accept path calls."""
         return next((item for item in self.options if item.option == key), None)
+
+
+def result_model_for(
+    library: Mapping[int, Mapping[str, Any]],
+) -> type[StartingPointResult]:
+    """The result model a call is validated against, which also knows the library's profiles.
+
+    An option whose dose or yield disagrees with where its profile stops the shot on the scale
+    is not an answer: accepting it would be refused, a dead card. Built per call because a
+    validator cannot reach the library; ``library`` maps the profile versions the run was shown
+    to their documents. An authored profile is read from the option itself, after the policy's
+    clamp. It checks here and not on :class:`StartingPointResult`, which also reads runs stored
+    earlier, so that those still load. A pointer to a version the run was not shown is left to
+    the filter that clears it.
+    """
+
+    class Checked(StartingPointResult):
+        model_config = ConfigDict(extra="forbid", title="StartingPointResult")
+
+        @model_validator(mode="after")
+        def _stops_where_the_option_says(self) -> Checked:
+            for option in self.options:
+                if option.profile is not None:
+                    document: Mapping[str, Any] | None = clamp(option.profile, DEFAULT_BOUNDS)[
+                        0
+                    ].to_device()
+                elif option.profile_version_id is not None:
+                    document = library.get(option.profile_version_id)
+                else:
+                    document = None
+                refusal = weight_stop_refusal(option.dose_g, option.yield_g, document)
+                if refusal is not None:
+                    raise ValueError(f"the {option.option} option: {refusal.message}")
+            return self
+
+    Checked.__name__ = Checked.__qualname__ = "StartingPointResult"
+    return Checked
 
 
 def _terminates(phases: list[Phase]) -> bool:

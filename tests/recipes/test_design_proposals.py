@@ -40,7 +40,7 @@ async def designed(wired: Fixtures) -> RecipeRow:
 async def a_draft(wired: Fixtures, label: str) -> tuple[int, int]:
     """A draft of a new profile: its id and the profile version it names."""
     base = await make_profile_version(wired.db, "Library profile")
-    drafted = await make_profile_version(wired.db, label)
+    drafted = await make_profile_version(wired.db, label, stop=40)
     row = await ProfileDraftsRepository(wired.db).create(
         ProfileDraftWrite(base_version_id=base, draft_version_id=drafted, change_summary="New.")
     )
@@ -481,7 +481,7 @@ async def test_the_accept_route_answers_a_discarded_draft_with_its_own_409(
         RecipeWrite(name="Designed", bean_id=bean.id, grinder_id=grinder.id), DesignBrief()
     )
     base = await make_profile_version(db, "Library profile")
-    drafted = await make_profile_version(db, "Designed")
+    drafted = await make_profile_version(db, "Designed", stop=40)
     draft = await ProfileDraftsRepository(db).create(
         ProfileDraftWrite(base_version_id=base, draft_version_id=drafted)
     )

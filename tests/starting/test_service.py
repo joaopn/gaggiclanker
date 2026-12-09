@@ -207,7 +207,14 @@ async def test_an_option_hotter_than_the_profile_it_picked_stages_a_draft(
     The draft goes through the same path as any other — nothing is pushed.
     """
     provider.script = [
-        json.dumps(option_with(profile_version_id=fixture.profile_version_id, temperature_c=96.0))
+        json.dumps(
+            option_with(
+                profile_version_id=fixture.profile_version_id,
+                yield_g=36.0,
+                ratio=2.0,
+                temperature_c=96.0,
+            )
+        )
     ]
     run = await _propose(starting, fixture)
     accepted = await starting.accept(run.id, "recommended")  # type: ignore[attr-defined]
@@ -264,7 +271,14 @@ async def test_a_temperature_option_on_a_version_outside_the_list_is_not_a_renam
     assert base is not None
     await _live_profile_named(fixture, base.label, other_temperature=91.0)
     provider.script = [
-        json.dumps(option_with(profile_version_id=fixture.profile_version_id, temperature_c=96.0))
+        json.dumps(
+            option_with(
+                profile_version_id=fixture.profile_version_id,
+                yield_g=36.0,
+                ratio=2.0,
+                temperature_c=96.0,
+            )
+        )
     ]
     run = await _propose(starting, fixture)
 
@@ -299,7 +313,14 @@ async def test_an_option_that_agrees_with_its_profile_stages_nothing(
 ) -> None:
     """The common case: the profile was picked because it already brews right."""
     provider.script = [
-        json.dumps(option_with(profile_version_id=fixture.profile_version_id, temperature_c=93.0))
+        json.dumps(
+            option_with(
+                profile_version_id=fixture.profile_version_id,
+                yield_g=36.0,
+                ratio=2.0,
+                temperature_c=93.0,
+            )
+        )
     ]
     run = await _propose(starting, fixture)
     accepted = await starting.accept(run.id, "recommended")  # type: ignore[attr-defined]
@@ -329,7 +350,11 @@ async def test_a_profile_that_states_no_temperature_is_redrafted_too(
     await ProfileBoardRepository(fixture.db).insert(
         BoardRowWrite(label="Says nothing", current_version_id=silent.id, origin="adopted")
     )
-    provider.script = [json.dumps(option_with(profile_version_id=silent.id, temperature_c=96.0))]
+    provider.script = [
+        json.dumps(
+            option_with(profile_version_id=silent.id, yield_g=36.0, ratio=2.0, temperature_c=96.0)
+        )
+    ]
     run = await _propose(starting, fixture)
     accepted = await starting.accept(run.id, "recommended")  # type: ignore[attr-defined]
 
@@ -354,7 +379,14 @@ async def test_a_clamped_draft_says_the_temperature_it_actually_carries(
     """
     await llm.settings.apply({"profilePolicyTemperatureMaxC": 95})
     provider.script = [
-        json.dumps(option_with(profile_version_id=fixture.profile_version_id, temperature_c=98.0))
+        json.dumps(
+            option_with(
+                profile_version_id=fixture.profile_version_id,
+                yield_g=36.0,
+                ratio=2.0,
+                temperature_c=98.0,
+            )
+        )
     ]
     run = await _propose(starting, fixture)
     accepted = await starting.accept(run.id, "recommended")  # type: ignore[attr-defined]
@@ -385,7 +417,14 @@ async def test_an_option_the_policy_caps_where_the_profile_already_brews_stages_
     """
     await llm.settings.apply({"profilePolicyTemperatureMaxC": 93})
     provider.script = [
-        json.dumps(option_with(profile_version_id=fixture.profile_version_id, temperature_c=98.0))
+        json.dumps(
+            option_with(
+                profile_version_id=fixture.profile_version_id,
+                yield_g=36.0,
+                ratio=2.0,
+                temperature_c=98.0,
+            )
+        )
     ]
     run = await _propose(starting, fixture)
     accepted = await starting.accept(run.id, "recommended")  # type: ignore[attr-defined]
@@ -411,8 +450,22 @@ async def test_without_a_draft_service_an_option_that_needs_one_is_refused(
     unwired = StartingPointService(fixture.db, llm, PromptService(PromptsRepository(fixture.db)))
     unwired.retry_delay_s = 0.0
     provider.script = [
-        json.dumps(option_with(profile_version_id=fixture.profile_version_id, temperature_c=96.0)),
-        json.dumps(option_with(profile_version_id=fixture.profile_version_id, temperature_c=96.0)),
+        json.dumps(
+            option_with(
+                profile_version_id=fixture.profile_version_id,
+                yield_g=36.0,
+                ratio=2.0,
+                temperature_c=96.0,
+            )
+        ),
+        json.dumps(
+            option_with(
+                profile_version_id=fixture.profile_version_id,
+                yield_g=36.0,
+                ratio=2.0,
+                temperature_c=96.0,
+            )
+        ),
     ]
     run = await _propose(unwired, fixture)
 

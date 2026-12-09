@@ -89,7 +89,11 @@ async def test_accepting_an_option_that_names_a_copy_is_a_409_and_changes_nothin
     temperature = original.profile.get("temperature")
     if not same_temperature:
         temperature = float(temperature or 90) - 3
-    provider.script = [json.dumps(option_with(profile_version_id=copy, temperature_c=temperature))]
+    provider.script = [
+        json.dumps(
+            option_with(profile_version_id=copy, yield_g=36.0, ratio=2.0, temperature_c=temperature)
+        )
+    ]
     run = await _propose(starting, fixture)
     # The suggestion was made while the profile was an ordinary one; it is pinned before the
     # person answers.
@@ -112,7 +116,7 @@ async def test_the_recipe_creation_step_answers_a_conflict_too(
 ) -> None:
     """The guard's twin at application: even a copy that got past the first look is a 409."""
     copy = await _a_lookalike(fixture)
-    provider.script = [json.dumps(option_with(profile_version_id=copy))]
+    provider.script = [json.dumps(option_with(profile_version_id=copy, yield_g=36.0, ratio=2.0))]
     run = await _propose(starting, fixture)
     await _pin_it(fixture, copy)
     option = StartingPointResult.model_validate(run.output).option("recommended")  # type: ignore[attr-defined]

@@ -12,7 +12,9 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from gaggiclanker.api.deps import DuplicateServiceDep
+from gaggiclanker.api.recipes import version_refused
 from gaggiclanker.db.repos.profile_board import BoardRow
+from gaggiclanker.db.repos.recipes import VersionRefused
 from gaggiclanker.drafts.duplicates import (
     DuplicateAnswer,
     DuplicatePreview,
@@ -55,9 +57,13 @@ async def duplicate_version(
     starred), the new Recipe with its first version and the chosen insights, in one transaction.
     Refused, nothing written: 404; 422 for an empty Recipe name, an empty profile name when the
     version has a profile, a profile name when it has none, an insight that is not one of the
-    preview's, or a bean or grinder that is not there; 409 `DESIGNING`, `PROFILE_NAME_TAKEN` and
-    `PROFILE_POLICY_REFUSED`."""
-    answer = await duplicates.duplicate(recipe_id, version_id, body)
+    preview's, or a bean or grinder that is not there; 409 `DESIGNING`, `PROFILE_NAME_TAKEN`,
+    `PROFILE_POLICY_REFUSED` and, for a version whose yield or dose disagrees with its profile's
+    stop, `YIELD_NOT_THE_PROFILES` and `DOSE_NOT_THE_PROFILES`."""
+    try:
+        answer = await duplicates.duplicate(recipe_id, version_id, body)
+    except VersionRefused as exc:
+        raise version_refused(exc) from None
     return envelope_response(answer.model_dump(mode="json"), status_code=201)
 
 

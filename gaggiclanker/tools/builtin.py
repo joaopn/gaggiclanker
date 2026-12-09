@@ -1490,7 +1490,9 @@ class ProposeVersionOutput(_Model):
         "and while another proposal is already waiting. There is no temperature "
         "here: the machine brews at the temperature the profile states, so a temperature "
         "change is a profile change — use draft_profile, and the person approves it on its "
-        "card (with writes on, approving syncs it to the machine). The drink and how it is made "
+        "card (with writes on, approving syncs it to the machine). When the profile stops the shot "
+        "on the scale, the yield is that stop, and a different yield is a draft_profile that "
+        "moves the stop. The drink and how it is made "
         "around the shot (drink, drink_notes) can change too, on the same card: a different "
         "drink is a new major by default, because it is a different cup for the shot to do its "
         "job in. " + MAJOR_MEANING
@@ -1857,6 +1859,8 @@ async def _proposal_refusal(
     anything outside this Recipe — a proposal is refused for what this experiment
     is doing, never for what another one is.
     """
+    if result.sentence is not None:
+        return result.sentence
     if result.refused == "already_waiting" and result.waiting is not None:
         return (
             f"A proposal is already waiting for the person on this Recipe: "

@@ -573,7 +573,7 @@ async def test_every_propose_tool_still_works_from_the_chat_context(
             "grind_setting": "a little finer than usual",
             "grind_is_absolute": False,
             "dose_g": 18,
-            "target_yield_g": 40,
+            "target_yield_g": 36,
             "reason": "A cooler, longer shot for this bag.",
         },
     )

@@ -57,15 +57,12 @@ async def test_a_drink_change_with_a_dial_is_one_change_and_needs_no_combined_re
         "propose_recipe_version",
         reason="A shorter, heavier shot to stand up to a latte.",
         drink="latte",
-        target_yield_g=32,
+        dose_g=19,
         prediction=PREDICTION,
     )
 
-    assert data["changed"] == ["the target yield", "the drink"]
-    assert (
-        "Target yield" in data["change_summary"]
-        and "Drink Cappuccino → Latte" in data["change_summary"]
-    )
+    assert data["changed"] == ["the dose", "the drink"]
+    assert "Dose" in data["change_summary"] and "Drink Cappuccino → Latte" in data["change_summary"]
     assert data["suggest_major"] is True
 
 

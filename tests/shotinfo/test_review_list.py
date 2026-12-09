@@ -32,7 +32,7 @@ from gaggiclanker.domain.slog import parse_slog
 from gaggiclanker.signatures.service import SignatureService
 from gaggiclanker.sync.derive import derive_shot
 from tests.lever_shot import LEVER_PROFILE, TARGET_YIELD_G, lever_shot
-from tests.profile_rows import own_version
+from tests.profile_rows import own_version, profile_stopping_at
 from tests.recipes.conftest import make_profile_version
 from tests.recipes.test_api import data
 from tests.shotinfo.conftest import PROFILE_204, SLOG, Archive, _without_scale
@@ -140,7 +140,12 @@ async def test_refiling_a_shot_changes_its_listed_warnings_and_its_place_in_the_
     recipes = RecipesRepository(archive.db)
     repo = ShotsRepository(archive.db)
     roomy = await recipes.add_version(
-        archive.recipe_id, RecipeVersionPatch(target_yield_g=60.0, intent="a longer shot")
+        archive.recipe_id,
+        RecipeVersionPatch(
+            target_yield_g=60.0,
+            intent="a longer shot",
+            profile_version_id=await profile_stopping_at(archive.db, archive.recipe_id, 60.0),
+        ),
     )
     assert roomy is not None
     # Under a 60 g target the lever's 42.2 g is 70 %: under, not over.

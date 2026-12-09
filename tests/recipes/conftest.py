@@ -72,7 +72,12 @@ async def wired(db: Database) -> Fixtures:
 
 
 async def make_profile_version(
-    db: Database, label: str, temperature: float | None = None, *, owned: bool = True
+    db: Database,
+    label: str,
+    temperature: float | None = None,
+    *,
+    owned: bool = True,
+    stop: float | None = None,
 ) -> int:
     """A stored profile version with this label, through the real repository.
 
@@ -84,6 +89,10 @@ async def make_profile_version(
     ``temperature`` is what the document brews at, which is where a Recipe
     version's temperature comes from: 0 is the firmware's "not set", so passing
     it is how a test makes a profile that states none.
+
+    ``stop`` is where the document stops the shot on the scale, in grams (36 when left out): a
+    Recipe version states the yield its profile stops at, so a test about another yield asks
+    for a profile that stops there.
     """
     document = json.loads(
         (
@@ -94,6 +103,11 @@ async def make_profile_version(
     document["description"] = label
     if temperature is not None:
         document["temperature"] = temperature
+    if stop is not None:
+        for phase in document["phases"]:
+            for target in phase.get("targets") or []:
+                if target["type"] == "volumetric" and target["value"] == 36:
+                    target["value"] = stop
     profile = Profile.model_validate(document)
     version, _ = await ProfilesRepository(db).ensure_version(profile, owner=None)
     if owned:

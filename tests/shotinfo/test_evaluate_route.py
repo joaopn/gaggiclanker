@@ -37,7 +37,7 @@ from tests.lever_shot import (
     lever_shot,
     without_scale,
 )
-from tests.profile_rows import own_version
+from tests.profile_rows import own_version, profile_stopping_at
 from tests.recipes.test_api import data
 
 RAMP_CUP_SHARE = {
@@ -181,7 +181,12 @@ async def test_relative_to_follows_the_filing_and_nothing_stored_moves(
     assert before is not None
     [first] = await evaluate(client, shot, [RAMP_CUP_SHARE])
     other = await recipes.add_version(
-        recipe_id, RecipeVersionPatch(target_yield_g=60.0, intent="a longer shot")
+        recipe_id,
+        RecipeVersionPatch(
+            target_yield_g=60.0,
+            intent="a longer shot",
+            profile_version_id=await profile_stopping_at(app.state.db, recipe_id, 60.0),
+        ),
     )
     assert other is not None
     assert await recipes.assign_shot(shot, other.id)

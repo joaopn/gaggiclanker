@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from gaggiclanker.db.repos.recipes import RecipesRepository, RecipeVersionPatch
 from gaggiclanker.shotinfo import load_shots
+from tests.profile_rows import profile_stopping_at
 from tests.shotinfo.conftest import Archive
 
 
@@ -34,7 +35,12 @@ async def test_refiling_a_shot_into_a_version_with_another_target_changes_what_i
     assert [w.badge for w in facts.warnings] == ["Shot: under target"]
 
     other = await recipes.add_version(
-        archive.recipe_id, RecipeVersionPatch(target_yield_g=30.0, intent="a shorter shot")
+        archive.recipe_id,
+        RecipeVersionPatch(
+            target_yield_g=30.0,
+            intent="a shorter shot",
+            profile_version_id=await profile_stopping_at(archive.db, archive.recipe_id, 30.0),
+        ),
     )
     assert other is not None
     assert await recipes.assign_shot(archive.shot, other.id)
@@ -44,7 +50,12 @@ async def test_refiling_a_shot_into_a_version_with_another_target_changes_what_i
     assert refiled.warnings == []
 
     longer = await recipes.add_version(
-        archive.recipe_id, RecipeVersionPatch(target_yield_g=25.0, intent="a much shorter shot")
+        archive.recipe_id,
+        RecipeVersionPatch(
+            target_yield_g=25.0,
+            intent="a much shorter shot",
+            profile_version_id=await profile_stopping_at(archive.db, archive.recipe_id, 25.0),
+        ),
     )
     assert longer is not None
     assert await recipes.assign_shot(archive.shot, longer.id)

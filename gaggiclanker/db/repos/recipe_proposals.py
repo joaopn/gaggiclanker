@@ -462,6 +462,8 @@ type ProposalRefusal = Literal[
     "profile_is_a_pin",
     "bad_target",
     "target_is_current",
+    "yield_not_the_profiles",
+    "dose_not_the_profiles",
 ]
 
 
@@ -501,6 +503,8 @@ class ProposalWriteResult:
     profile_row: BoardRow | None = None
     #: The draft the accept settled (the proposal's own, never a row's pending one), when it did.
     profile_draft_id: int | None = None
+    #: What a stop refusal says, in the one sentence the person and the agent both read.
+    sentence: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -922,6 +926,26 @@ class RecipeProposalsRepository(Repository):
                     or draft.draft_version_id != profile_id
                 ):
                     return ProposalWriteResult(refused="bad_draft")
+            if spec.kind != "rollback":
+                # The version accepting would write, as its fields would stand: a design is the
+                # whole first recipe, a change is the current version with the patch on top.
+                moved = spec.patch.model_fields_set
+                stated = {
+                    field: getattr(spec.patch, field) for field in RECIPE_FIELDS if field in moved
+                }
+                would_write = (
+                    stated
+                    if spec.kind == "design"
+                    else {field: getattr(current, field) for field in RECIPE_FIELDS} | stated
+                )
+                disagrees = await self.recipes.profile_stop_refusal(would_write)
+                if disagrees is not None:
+                    return ProposalWriteResult(
+                        refused="yield_not_the_profiles"
+                        if disagrees.field == "target_yield_g"
+                        else "dose_not_the_profiles",
+                        sentence=disagrees.message,
+                    )
             if replaced is not None:
                 await self._retire(replaced, now, why="newer_recipe")
             cursor = await self.db.execute(
@@ -1111,6 +1135,8 @@ class RecipeProposalsRepository(Repository):
                 "other_profile",
                 "not_the_active_version",
                 "profile_deleted",
+                "yield_not_the_profiles",
+                "dose_not_the_profiles",
             ):
                 raise
             return ProposalWriteResult(

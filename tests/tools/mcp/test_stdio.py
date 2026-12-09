@@ -1054,7 +1054,7 @@ async def test_a_child_for_a_recipe_being_designed_serves_the_design_tools_only(
                 "grind_setting": "20",
                 "grind_is_absolute": True,
                 "dose_g": 18,
-                "target_yield_g": 40,
+                "target_yield_g": 36,
                 "reason": "A cooler, longer shot.",
             },
         )

@@ -79,7 +79,7 @@ async def _forked_design(kitchen: Fixture) -> RecipeRow:
             profile_version_id=kitchen.profile_version_id,
             grind_setting="7",
             dose_g=20,
-            target_yield_g=44,
+            target_yield_g=36,
             intent="Same bag, flat burrs.",
         ),
     )
@@ -90,6 +90,11 @@ async def _forked_design(kitchen: Fixture) -> RecipeRow:
             intent="A touch finer.",
             prediction="Compared to v1, two seconds longer and sweeter.",
         ),
+    )
+    # A sibling written before a version had to state its profile's stop (36 g): the rows an
+    # older version of the app stored are what the design chat is told about.
+    await kitchen.db.execute(
+        "UPDATE recipe_versions SET target_yield_g = 44 WHERE recipe_id = ?", (mazzer.id,)
     )
     # And one that is finished with: archived Recipes are not part of the record.
     archived = await recipes.create(
@@ -110,7 +115,7 @@ async def _forked_design(kitchen: Fixture) -> RecipeRow:
             target_yield_g=40,
         ),
     )
-    drafted = await make_profile_version(kitchen.db, "Kenya AA body [AI]", temperature=94)
+    drafted = await make_profile_version(kitchen.db, "Kenya AA body [AI]", temperature=94, stop=40)
     draft = await ProfileDraftsRepository(kitchen.db).create(
         ProfileDraftWrite(base_version_id=kitchen.profile_version_id, draft_version_id=drafted)
     )

@@ -45,7 +45,7 @@ async def _designed(app: FastAPI) -> RecipeRow:
 async def _card(app: FastAPI, row: RecipeRow, name: str = "Soft Bloom") -> tuple[Any, Any]:
     """A first-recipe card whose profile is a new draft under ``name``."""
     db = app.state.db
-    base = await make_profile_version(db, "Library profile")
+    base = await make_profile_version(db, "Library profile", stop=40)
     version = await ProfilesRepository(db).get_version(base)
     assert version is not None and version.profile is not None
     document = {**version.profile, "label": name}

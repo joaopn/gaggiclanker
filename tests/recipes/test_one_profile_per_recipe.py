@@ -416,7 +416,11 @@ async def test_a_version_that_brews_a_newer_version_of_the_profile_logs_a_brew_c
     """One profile, one name: the log says the brew changed (and the temperature that came with
     it), never "Foo → Foo"."""
     board, version = await profile(wired, "Bloom")
-    made = await new_recipe(wired, "Guji", version)
+    # The yield its profile stops at, which a Recipe following the profile records.
+    made = await wired.recipes.create(
+        RecipeWrite(name="Guji", bean_id=wired.bean_id),
+        RecipeVersionWrite(drink="espresso", profile_version_id=version, target_yield_g=36),
+    )
     newer = await ProfileBoardRepository(wired.db).version_for(
         board, await make_profile_version(wired.db, "Bloom", temperature=95)
     )

@@ -16,6 +16,7 @@ from gaggiclanker.shotinfo.fields import shot_fields
 from gaggiclanker.signatures import checks as checks_module
 from gaggiclanker.signatures.service import SignatureService
 from tests.lever_shot import LEVER_PROFILE, lever_shot
+from tests.profile_rows import profile_stopping_at
 from tests.signatures.helpers import add_shot, derived_lever, make_recipe_versions
 from tests.signatures.test_carry import RAMP_CUP, _version
 
@@ -98,9 +99,14 @@ async def test_whatever_a_result_depends_on_changing_is_a_different_answer(db: D
     assert again.status == "confirmed"
     assert await _badge(db, shot) == "decline: skipped +2"
     recipes = RecipesRepository(db)
+    recipe_id = (await repo.recipe_of_version(recipe_version)) or 0
     longer = await recipes.add_version(
-        (await repo.recipe_of_version(recipe_version)) or 0,
-        RecipeVersionPatch(target_yield_g=100.0, intent="a long shot"),
+        recipe_id,
+        RecipeVersionPatch(
+            target_yield_g=100.0,
+            intent="a long shot",
+            profile_version_id=await profile_stopping_at(db, recipe_id, 100.0),
+        ),
     )
     assert longer is not None
     assert await recipes.assign_shot(shot, longer.id)

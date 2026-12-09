@@ -24,8 +24,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from gaggiclanker.api.deps import StartingPointServiceDep
+from gaggiclanker.api.recipes import version_refused
 from gaggiclanker.db.repos.profile_drafts import ProfileDraftRow
-from gaggiclanker.db.repos.recipes import DrinkNotes, RecipeRow, RecipeVersionRow
+from gaggiclanker.db.repos.recipes import DrinkNotes, RecipeRow, RecipeVersionRow, VersionRefused
 from gaggiclanker.db.repos.starting import StartingPointRunRow
 from gaggiclanker.domain.drinks import Drink
 from gaggiclanker.infra.envelope import ApiResponse, envelope_response
@@ -170,7 +171,10 @@ async def accept_starting_point(
     in that case: a Recipe pointing at a profile that was rejected is worse than no
     Recipe.
     """
-    accepted = await starting.accept(run_id, body.option)
+    try:
+        accepted = await starting.accept(run_id, body.option)
+    except VersionRefused as exc:
+        raise version_refused(exc) from None
     return envelope_response(
         StartingPointAccepted(
             run=accepted.run,

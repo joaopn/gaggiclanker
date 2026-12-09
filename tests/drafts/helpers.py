@@ -17,9 +17,12 @@ from fastapi import FastAPI
 from gaggiclanker.db.repos.base import utc_now
 from gaggiclanker.db.repos.device_writes import DeviceWriteRow, DeviceWritesRepository
 from gaggiclanker.db.repos.profile_board import BoardRowPatch
+from gaggiclanker.db.repos.profiles import ProfilesRepository
 from gaggiclanker.device.fake import FakeDevice
+from gaggiclanker.domain.profile_recipe import weight_stop
 from tests.drafts.conftest import BASE_LABEL, base_profile, base_version_id, data
 from tests.llm.conftest import FakeProvider
+from tests.profile_rows import database_of
 
 APP_LABEL = f"{BASE_LABEL} [AI]"
 
@@ -173,7 +176,10 @@ async def manual_from(
 
 
 async def make_recipe_on(client: httpx.AsyncClient, name: str, profile_version_id: int) -> int:
-    """A Recipe whose first version names a stored profile, as one made from the library does."""
+    """A Recipe whose first version names a stored profile, as one made from the library does.
+    It states the yield the profile stops at (36 g for one that stops on nothing)."""
+    stored = await ProfilesRepository(database_of(client)).get_version(profile_version_id)
+    stop = None if stored is None else weight_stop(stored.profile)
     bean = data(await client.post("/api/beans", json={"name": name, "roaster": "nobody"}))
     response = await client.post(
         "/api/recipes",
@@ -183,7 +189,7 @@ async def make_recipe_on(client: httpx.AsyncClient, name: str, profile_version_i
             "version": {
                 "drink": "espresso",
                 "dose_g": 18.0,
-                "target_yield_g": 36.0,
+                "target_yield_g": 36.0 if stop is None else stop.yield_g,
                 "profile_version_id": profile_version_id,
             },
         },

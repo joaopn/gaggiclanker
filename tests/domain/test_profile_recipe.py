@@ -15,8 +15,13 @@ import pytest
 
 from gaggiclanker.domain.profile_recipe import (
     ProfileRecipe,
+    WeightStop,
+    WeightStopRefusal,
     max_volumetric_target_g,
     profile_recipe,
+    stop_is_ratio,
+    weight_stop,
+    weight_stop_refusal,
 )
 from tests.domain.helpers import PROFILE_FIXTURES
 
@@ -136,3 +141,126 @@ def test_an_exact_tie_rounds_to_the_even_tenth_like_the_web() -> None:
 
     document = json.loads((FIXTURES / "ratio_profile" / "ratio-tie.json").read_text())
     assert profile_recipe(document).target_yield_g == 36.2
+
+
+# -- the check a version owes its profile's stop -------------------------------------------------
+
+
+def _stopping(*targets: dict[str, Any], dose: float | None = None) -> dict[str, Any]:
+    document: dict[str, Any] = {"phases": [{"targets": [target]} for target in targets]}
+    if dose is not None:
+        document["dose"] = dose
+    return document
+
+
+VOLUMETRIC_32 = {"type": "volumetric", "value": 32}
+
+
+def test_a_yield_that_is_the_volumetric_stop_is_not_refused() -> None:
+    assert weight_stop_refusal(18, 32, _stopping(VOLUMETRIC_32)) is None
+
+
+def test_a_yield_that_is_not_the_volumetric_stop_is_refused_in_a_sentence() -> None:
+    refusal = weight_stop_refusal(18, 27, _stopping(VOLUMETRIC_32))
+
+    assert refusal == WeightStopRefusal(
+        "target_yield_g",
+        "This version would state a yield of 27 g, but its profile stops the shot at 32 g: set "
+        "the yield to 32 g, or change the profile's stop with a profile draft.",
+    )
+
+
+def test_a_stop_with_a_tenth_is_written_as_people_read_it() -> None:
+    refusal = weight_stop_refusal(None, 40, _stopping({"type": "volumetric", "value": 36.5}))
+
+    assert refusal is not None
+    assert (
+        "would state a yield of 40 g, but its profile stops the shot at 36.5 g" in refusal.message
+    )
+    assert "set the yield to 36.5 g" in refusal.message
+
+
+def test_a_dose_is_not_part_of_a_volumetric_stop() -> None:
+    assert weight_stop_refusal(25, 32, _stopping(VOLUMETRIC_32)) is None
+
+
+@pytest.mark.parametrize(
+    ("stated", "refused"), [(32.09, False), (31.91, False), (32.1, True), (31.9, True)]
+)
+def test_a_tenth_of_a_gram_is_the_line(stated: float, refused: bool) -> None:
+    assert (weight_stop_refusal(None, stated, _stopping(VOLUMETRIC_32)) is not None) is refused
+
+
+def test_no_stop_means_no_check() -> None:
+    pumped = {"type": "pumped", "value": 100}
+    assert weight_stop_refusal(18, 27, _stopping(pumped)) is None
+    assert weight_stop_refusal(18, 27, {"phases": []}) is None
+    assert weight_stop_refusal(18, 27, None) is None
+
+
+def test_a_version_that_states_no_yield_or_no_dose_makes_no_claim_to_disagree() -> None:
+    assert weight_stop_refusal(18, None, _stopping(VOLUMETRIC_32)) is None
+    ratio = _stopping({"type": "ratio", "value": 2}, dose=18)
+    assert weight_stop_refusal(None, 36, ratio) is None
+    assert weight_stop_refusal(None, None, ratio) is None
+
+
+def test_the_largest_of_several_volumetric_stops_decides() -> None:
+    staircase = _stopping(
+        {"type": "volumetric", "value": 6},
+        {"type": "volumetric", "value": 32},
+        {"type": "volumetric", "value": 14},
+    )
+
+    assert weight_stop_refusal(None, 32, staircase) is None
+    refusal = weight_stop_refusal(None, 14, staircase)
+    assert refusal is not None and refusal.field == "target_yield_g"
+    assert "stops the shot at 32 g" in refusal.message
+
+
+def test_a_ratio_stop_is_the_ratio_times_the_profiles_own_dose() -> None:
+    ratio = _stopping({"type": "ratio", "value": 2}, dose=18)
+
+    assert weight_stop(ratio) == WeightStop(36.0, 18.0)
+    assert weight_stop_refusal(18, 36, ratio) is None
+    refusal = weight_stop_refusal(18, 40, ratio)
+    assert refusal is not None and refusal.field == "target_yield_g"
+
+
+def test_a_ratio_stop_also_pins_the_dose() -> None:
+    ratio = _stopping({"type": "ratio", "value": 2}, dose=18)
+
+    refusal = weight_stop_refusal(20, 36, ratio)
+
+    assert refusal == WeightStopRefusal(
+        "dose_g",
+        "This version would state a dose of 20 g, but its profile stops the shot at a ratio of "
+        "its own 18 g dose: set the dose to 18 g, or change the profile with a profile draft.",
+    )
+    assert weight_stop_refusal(18.05, 36, ratio) is None
+
+
+def test_a_ratio_with_no_dose_is_no_stop() -> None:
+    assert weight_stop(_stopping({"type": "ratio", "value": 2})) is None
+    assert weight_stop(_stopping({"type": "ratio", "value": 2}, dose=0)) is None
+
+
+def test_a_larger_volumetric_stop_beats_a_ratio_one_and_frees_the_dose() -> None:
+    both = _stopping({"type": "ratio", "value": 2}, {"type": "volumetric", "value": 50}, dose=18)
+
+    assert stop_is_ratio(both["phases"], 18) is False
+    assert weight_stop(both) == WeightStop(50.0, None)
+    assert weight_stop_refusal(25, 50, both) is None
+
+
+def test_a_ratio_stop_larger_than_the_volumetric_ones_decides_and_pins_the_dose() -> None:
+    both = _stopping({"type": "ratio", "value": 3}, {"type": "volumetric", "value": 40}, dose=18)
+
+    assert stop_is_ratio(both["phases"], 18) is True
+    assert weight_stop(both) == WeightStop(54.0, 18.0)
+
+
+def test_a_volumetric_stop_of_the_same_weight_wins_a_tie_with_a_ratio_one() -> None:
+    tie = _stopping({"type": "ratio", "value": 2}, {"type": "volumetric", "value": 36}, dose=18)
+
+    assert stop_is_ratio(tie["phases"], 18) is False

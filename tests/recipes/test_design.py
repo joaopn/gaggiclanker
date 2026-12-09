@@ -103,7 +103,7 @@ async def test_the_first_version_written_fills_version_1_in_place(wired: Fixture
     row = await designed(wired)
     v1 = await wired.recipes.current_version(row.id)
     assert v1 is not None
-    profile = await make_profile_version(wired.db, "Designed")
+    profile = await make_profile_version(wired.db, "Designed", stop=40)
 
     filled = await wired.recipes.add_version(
         row.id,
@@ -270,7 +270,7 @@ async def test_the_add_a_version_form_fills_a_designed_recipe_s_version_1(
     response = await client.post(
         f"/api/recipes/{row.id}/versions",
         json={
-            "profile_version_id": await free_profile_version(app.state.db),
+            "profile_version_id": await free_profile_version(app.state.db, stop=40),
             "grind_setting": "18",
             "dose_g": 18,
             "target_yield_g": 40,

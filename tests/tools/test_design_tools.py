@@ -302,6 +302,7 @@ async def test_a_forked_design_starts_from_the_fork_and_the_patch_only(archive: 
     outcome = await _propose(
         await _design_ctx(archive.db, row),
         profile={"label": "From the fork", "patch": {"temperature": 91}},
+        target_yield_g=36,
     )
 
     assert await _base_of(outcome, archive.db) == fork.id
@@ -329,6 +330,7 @@ async def test_a_forked_design_reports_the_stop_condition_it_moves(archive: Fixt
     outcome = await _propose(
         await _design_ctx(archive.db, row),
         profile={"label": "From the fork", "patch": {"phases": phases}},
+        target_yield_g=61,
     )
 
     assert outcome.ok, outcome.data
